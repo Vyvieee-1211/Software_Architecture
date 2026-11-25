@@ -15,7 +15,7 @@ from app.integrations.mock_payment import MockPaymentGateway
 from app.integrations.vnpay import VNPayGateway
 from tests import test_gateway_vnpay as vnpay_t
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
-from tests.test_booking_flow import hold, pay, remaining
+from tests.test_booking_flow import drain_outbox, hold, pay, remaining
 
 
 @pytest.fixture
@@ -86,6 +86,7 @@ def test_customer_picks_gateway_and_each_settles_on_its_own(client, both, vnpay_
     before = remaining(client)
     assert client.delete(f"/orders/{first['id']}", headers=h).json()["status"] == "refunded"
     assert remaining(client) == before + 1
+    drain_outbox()
     assert len(mock_refunds) == 1 and vnpay_calls[0] == []
 
 
@@ -103,5 +104,6 @@ def test_switching_gateway_creates_new_payment_and_late_double_payment_is_refund
     r = client.get("/payments/webhook?" + vnpay_t.ipn_query(via_vnpay["payment_id"], 100))
     assert r.json()["RspCode"] == "00"
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
+    drain_outbox()
     (refund,) = vnpay_calls[0]
     assert refund["vnp_Command"] == "refund" and refund["vnp_TxnRef"] == via_vnpay["payment_id"]

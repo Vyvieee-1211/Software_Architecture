@@ -7,12 +7,15 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config
-from app.api.deps import get_order_request_service, get_order_service
+from app.api.deps import (
+    get_order_request_service, get_order_service, get_payment_gateways, get_payment_service,
+)
 from app.api.load_shedding import LoadShedder
 from app.api.rate_limit import RateLimitExceeded
 from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments, waiting_room
 from app.integrations import payment_providers
 from app.order_worker import OrderRequestWorker
+from app.outbox_relay import build_outbox_relay
 from app.repositories.database import init_db
 from app.services import errors
 from app.services.infrastructure_errors import DatabaseUnavailable
@@ -29,6 +32,11 @@ async def lifespan(app: FastAPI):
     if config.ORDER_WORKERS > 0:
         background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
                                              config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
+    if config.PAYMENT_OUTBOX_WORKERS > 0:
+        # Không phụ thuộc request: dùng bộ cổng của tiến trình (get_payment_gateways), không qua Depends.
+        background.append(build_outbox_relay(
+            lambda: get_payment_service(get_payment_gateways()).relay_next(),
+            config.PAYMENT_OUTBOX_WORKERS, config.PAYMENT_OUTBOX_POLL_SECONDS))
     for task in background:
         task.start()
     yield

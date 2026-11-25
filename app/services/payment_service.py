@@ -6,12 +6,16 @@ Nguyên tắc:
 - Mọi sự kiện tiền đều được ghi vào `transactions` (chỉ ghi thêm). Ràng buộc duy nhất
   trên sự kiện làm webhook gửi lặp trở thành thao tác không có tác dụng.
 - Tiền về mà không chốt được đơn (đơn đã hết hạn/bị hủy/đã được trả bằng giao dịch
-  khác, hoặc sai số tiền) thì KHÔNG xuất vé; ghi yêu cầu hoàn tiền rồi gọi cổng hoàn.
-- Khách hủy đơn đã thanh toán: đơn chuyển `paid → refunded` và vé về kho NGAY trong
-  một transaction (vé không còn quét được), rồi mới gọi cổng hoàn tiền. Gọi hoàn thất
-  bại thì dòng `refund/pending` không có kết quả là việc để đối soát xử lý lại.
+  khác, hoặc sai số tiền) thì KHÔNG xuất vé; ghi yêu cầu hoàn tiền vào outbox.
+- Khách hủy đơn đã thanh toán: đơn chuyển `paid → refunded`, vé về kho (không còn quét
+  được) và lệnh hoàn tiền vào outbox, tất cả trong MỘT transaction.
+- Transactional Outbox (docs/adr-001-payment-inbox-outbox.md): không đường request nào
+  gọi cổng hoàn tiền. Lệnh hoàn được commit cùng thay đổi trạng thái đơn, rồi relay
+  (`relay_next`) gửi đi, thử lại có backoff; tiến trình chết giữa chừng thì lệnh vẫn còn.
+  Mã yêu cầu hoàn gửi cổng cố định theo giao dịch thu tiền, nên gửi lại không hoàn hai lần.
 """
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,12 +27,37 @@ from app.services.errors import (
 )
 from app.services.order_data import OrderData
 from app.services.order_service import release_hold, release_sold
-from app.services.payment_gateway import PaymentEvent, PaymentGateway, RefundResult
+from app.services.payment_gateway import PaymentEvent, PaymentGateway
 from app.services.unit_of_work import UnitOfWork
+
+logger = logging.getLogger(__name__)
+
+# Backoff giữa các lần gửi lại một việc trong outbox không vượt quá chừng này.
+_MAX_RETRY_DELAY = timedelta(minutes=15)
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def refund_request_id(provider: str, payment_id: str) -> str:
+    """Mã yêu cầu hoàn gửi cổng: cố định theo giao dịch thu tiền (mỗi giao dịch hoàn tối đa
+    một lần), nên mọi lần gửi lại của cùng lệnh hoàn mang cùng một mã."""
+    return f"refund:{provider}:{payment_id}"
+
+
+@dataclass(frozen=True)
+class OutboxMessage:
+    """Bản chụp một dòng outbox relay vừa nhận (dùng sau khi UoW đã đóng)."""
+    id: int
+    kind: str
+    order_id: int
+    provider: str
+    payment_id: str
+    amount: Decimal
+    payload: dict
+    attempt: int
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -51,8 +80,16 @@ class PaymentService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork],
                  gateway: PaymentGateway | Mapping[str, PaymentGateway],
                  make_ticket_code: Callable[[int], str], clock=_utcnow, execute=None, *,
-                 refund_cutoff_hours: float = 24):
-        """`gateway`: một cổng, hoặc nhiều cổng {tên: cổng} để khách chọn (cổng đầu là mặc định)."""
+                 refund_cutoff_hours: float = 24,
+                 on_outbox: Callable[[], None] | None = None,
+                 outbox_max_attempts: int = 8,
+                 outbox_lease_seconds: float = 60,
+                 outbox_retry_base_seconds: float = 5):
+        """`gateway`: một cổng, hoặc nhiều cổng {tên: cổng} để khách chọn (cổng đầu là mặc định).
+
+        `on_outbox`: gọi sau khi commit việc mới vào outbox (đánh thức relay trong tiến trình).
+        `outbox_lease_seconds` phải lớn hơn thời gian chờ tối đa của một lời gọi cổng.
+        """
         self.uow_factory = uow_factory
         self.gateways = dict(gateway) if isinstance(gateway, Mapping) else {gateway.name: gateway}
         if not self.gateways:
@@ -63,6 +100,10 @@ class PaymentService:
         self.execute = execute or (lambda operation: operation())
         # Chỉ hoàn tiền khi còn cách giờ diễn ít nhất chừng này.
         self.refund_cutoff = timedelta(hours=refund_cutoff_hours)
+        self.on_outbox = on_outbox or (lambda: None)
+        self.outbox_max_attempts = outbox_max_attempts
+        self.outbox_lease = timedelta(seconds=outbox_lease_seconds)
+        self.outbox_retry_base = timedelta(seconds=outbox_retry_base_seconds)
 
     @property
     def providers(self) -> list[str]:
@@ -141,9 +182,8 @@ class PaymentService:
 
     def _settle(self, gateway: PaymentGateway, event: PaymentEvent) -> WebhookOutcome:
         outcome = self.execute(lambda: self._apply(event, gateway.name))
-        if outcome.result == "refund_pending":
-            self._refund(outcome.order.id, event.payment_id, outcome.refund_amount,
-                         payment_raw=event.raw, provider=gateway.name)
+        if outcome.result in ("paid", "refund_pending"):  # đã ghi việc mới vào outbox
+            self.on_outbox()
         return outcome
 
     def handle_return(self, query: str, provider: str | None = None) -> WebhookOutcome | None:
@@ -186,54 +226,138 @@ class PaymentService:
                 if len(tickets) != order.quantity:
                     raise RuntimeError(f"order {order_id}: expected {order.quantity} held tickets, "
                                        f"found {len(tickets)}")
+                uow.payment_outbox.add(
+                    kind="tickets_issued", order_id=order_id, provider=provider,
+                    payment_id=event.payment_id, amount=event.amount,
+                    payload=json.dumps({"ticket_ids": [t.id for t in tickets]}), now=self.clock(),
+                )
             else:
                 # Tiền đã về nhưng không chốt được đơn → không xuất vé, phải hoàn tiền.
                 result, refund_amount = "refund_pending", event.amount
-                uow.transactions.record(
-                    order_id=order_id, payment_id=event.payment_id, provider=provider,
-                    type="refund", status="pending", amount=event.amount,
-                    raw_log=json.dumps({"event": "refund_requested",
-                                        "reason": "payment could not be applied to the order"}),
-                )
+                self._request_refund(uow, order_id, event.payment_id, provider, event.amount,
+                                     "payment could not be applied to the order", event.raw)
 
             outcome = WebhookOutcome(OrderData.from_order(uow.orders.get_by_id(order_id)),
                                      result, refund_amount)
             uow.commit()
         return outcome
 
-    def _refund(self, order_id: int, payment_id: str, amount: Decimal,
-                reason: str = "order could not be confirmed", payment_raw: str = "", *,
-                provider: str) -> None:
-        """Gọi cổng hoàn tiền rồi ghi kết quả. Dòng `refund/pending` không có kết quả
-        tương ứng (vd. tiến trình chết giữa chừng) là việc để đối soát xử lý lại.
+    def _request_refund(self, uow: UnitOfWork, order_id: int, payment_id: str, provider: str,
+                        amount: Decimal, reason: str, payment_raw: str) -> None:
+        """Ghi `refund/pending` vào sổ và lệnh hoàn vào outbox, trong transaction của người gọi.
 
         `payment_raw`: nguyên văn webhook thu tiền, cổng thật cần mã giao dịch trong đó."""
+        uow.transactions.record(
+            order_id=order_id, payment_id=payment_id, provider=provider,
+            type="refund", status="pending", amount=amount,
+            raw_log=json.dumps({"event": "refund_requested", "reason": reason}),
+        )
+        uow.payment_outbox.add(
+            kind="refund", order_id=order_id, provider=provider, payment_id=payment_id,
+            amount=amount, payload=json.dumps({"reason": reason, "payment_raw": payment_raw},
+                                              ensure_ascii=False),
+            now=self.clock(),
+        )
+
+    # --- Outbox relay --------------------------------------------------------
+
+    def relay_next(self) -> bool:
+        """Gửi một việc đến hạn trong outbox. Trả False khi không còn việc đến hạn.
+
+        Ba bước, chỉ bước giữa chạm hệ thống ngoài và nằm ngoài mọi transaction:
+        (1) nhận việc (tăng `attempts`, thuê tới `now + lease`); (2) gửi; (3) ghi kết quả.
+        """
+        message = self.execute(self._claim_outbox)
+        if message is None:
+            return False
         try:
-            gateway = self.gateways.get(provider)
-            if gateway is None:  # cổng đã bị tắt sau khi thu tiền: để đối soát xử lý tay
-                raise PaymentGatewayError(f"payment provider {provider!r} is not configured")
-            refund = gateway.refund(payment_id, amount, reason, payment_raw=payment_raw)
+            succeeded, raw, error = self._send(message)
+        except Exception as exc:  # lỗi bất ngờ của adapter: coi như một lần gửi thất bại
+            logger.warning("outbox_send_crashed id=%s kind=%s", message.id, message.kind, exc_info=True)
+            succeeded, raw, error = False, {"error": repr(exc)}, repr(exc)
+        self.execute(lambda: self._finish_outbox(message, succeeded, raw, error))
+        return True
+
+    def drain_outbox(self) -> int:
+        """Gửi hết các việc đang đến hạn (test và công cụ vận hành dùng)."""
+        sent = 0
+        while self.relay_next():
+            sent += 1
+        return sent
+
+    def _claim_outbox(self) -> OutboxMessage | None:
+        with self.uow_factory() as uow:
+            now = self.clock()
+            row = uow.payment_outbox.claim_next(now, now + self.outbox_lease)
+            if row is None:
+                return None
+            message = OutboxMessage(row.id, row.kind, row.order_id, row.provider, row.payment_id,
+                                    row.amount, json.loads(row.payload or "{}"), row.attempts,
+                                    row.created_at)
+            uow.commit()
+        return message
+
+    def _send(self, message: OutboxMessage) -> tuple[bool, dict, str | None]:
+        if message.kind == "tickets_issued":
+            # Chưa có hệ thống ngoài nhận sự kiện này (email, thông báo...): chỉ ghi log để đo.
+            latency = (self.clock() - message.created_at).total_seconds()
+            logger.info("tickets_issued order=%s tickets=%s outbox_latency=%.3fs", message.order_id,
+                        message.payload.get("ticket_ids"), latency)
+            return True, {}, None
+        if message.kind != "refund":
+            return False, {}, f"unknown outbox kind {message.kind!r}"
+
+        gateway = self.gateways.get(message.provider)
+        if gateway is None:  # cổng đã bị tắt sau khi thu tiền: thử lại, hết lượt thì xử lý tay
+            return False, {}, f"payment provider {message.provider!r} is not configured"
+        try:
+            refund = gateway.refund(
+                message.payment_id, message.amount, message.payload.get("reason", ""),
+                payment_raw=message.payload.get("payment_raw", ""),
+                request_id=refund_request_id(message.provider, message.payment_id),
+            )
         except PaymentGatewayError as exc:
-            refund = RefundResult(False, {"error": str(exc)})
-        raw_log = json.dumps({"event": "refund_result", "gateway": refund.raw},
-                             ensure_ascii=False, default=str)
-        self.execute(lambda: self._record(order_id, payment_id, provider, "refund",
-                                          "succeeded" if refund.succeeded else "failed",
-                                          amount, raw_log))
+            return False, {"error": str(exc)}, str(exc)
+        if not refund.succeeded:
+            return False, refund.raw, f"gateway rejected refund: {json.dumps(refund.raw, default=str)}"
+        return True, refund.raw, None
+
+    def _finish_outbox(self, message: OutboxMessage, succeeded: bool, raw: dict,
+                       error: str | None) -> None:
+        with self.uow_factory() as uow:
+            outbox = uow.payment_outbox
+            now = self.clock()
+            if succeeded:
+                finished, status = outbox.mark_sent(message.id, message.attempt, now), "succeeded"
+            elif message.attempt >= self.outbox_max_attempts:
+                finished, status = outbox.mark_dead(message.id, message.attempt, error or ""), "failed"
+                logger.error("outbox_dead id=%s kind=%s order=%s error=%s", message.id, message.kind,
+                             message.order_id, error)
+            else:
+                delay = min(self.outbox_retry_base * 2 ** (message.attempt - 1), _MAX_RETRY_DELAY)
+                outbox.mark_retry(message.id, message.attempt, error or "", now + delay)
+                finished, status = False, None
+            # Sổ `transactions` chỉ nhận kết quả cuối của lệnh hoàn (thành công, hoặc bỏ cuộc).
+            if finished and message.kind == "refund":
+                uow.transactions.record(
+                    order_id=message.order_id, payment_id=message.payment_id,
+                    provider=message.provider, type="refund", status=status, amount=message.amount,
+                    raw_log=json.dumps({"event": "refund_result", "attempts": message.attempt,
+                                        "gateway": raw}, ensure_ascii=False, default=str),
+                )
+            uow.commit()
 
     # --- Khách hủy đơn đã thanh toán ----------------------------------------
 
     def refund_order(self, user_id: int, order_id: int) -> OrderData:
         """Hủy đơn `paid` và hoàn toàn bộ tiền. Chỉ nhận trước giờ diễn `refund_cutoff`.
 
-        Thứ tự: (1) một transaction chuyển `paid → refunded`, thu hồi vé, ghi
-        `refund/pending`; (2) gọi cổng hoàn tiền ngoài transaction; (3) ghi kết quả.
-        Hai request hủy cùng lúc: chỉ request đổi được dòng đơn mới hoàn kho và gọi cổng.
+        Một transaction: chuyển `paid → refunded`, thu hồi vé, ghi `refund/pending` và lệnh
+        hoàn vào outbox. Relay gọi cổng sau đó, nên request không chờ cổng.
+        Hai request hủy cùng lúc: chỉ request đổi được dòng đơn mới hoàn kho và ghi lệnh hoàn.
         """
-        order, payment_id, payment_raw, provider = self.execute(
-            lambda: self._begin_refund(user_id, order_id))
-        self._refund(order.id, payment_id, order.total_amount, "cancelled by customer",
-                     payment_raw=payment_raw, provider=provider)
+        order = self.execute(lambda: self._begin_refund(user_id, order_id))
+        self.on_outbox()
         return order
 
     def _begin_refund(self, user_id, order_id):
@@ -256,17 +380,12 @@ class PaymentService:
             payment = uow.transactions.succeeded_payment(order_id)
             if payment is None:  # đơn paid luôn có giao dịch thu tiền; thiếu là dữ liệu hỏng
                 raise InvalidState("order has no settled payment to refund")
-            payment_id, payment_raw, provider = payment.payment_id, payment.raw_log, payment.provider
-
             # Trạng thái đã đọc có thể cũ; DB quyết định request nào được hoàn kho.
             if not uow.orders.mark_refunded(order_id, user_id):
                 raise InvalidState("order is no longer paid")
             release_sold(uow, order)
-            uow.transactions.record(
-                order_id=order_id, payment_id=payment_id, provider=provider,
-                type="refund", status="pending", amount=order.total_amount,
-                raw_log=json.dumps({"event": "refund_requested", "reason": "cancelled by customer"}),
-            )
+            self._request_refund(uow, order_id, payment.payment_id, payment.provider,
+                                 order.total_amount, "cancelled by customer", payment.raw_log)
             result = OrderData.from_order(order)
             uow.commit()
-        return result, payment_id, payment_raw, provider
+        return result

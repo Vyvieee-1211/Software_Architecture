@@ -1,4 +1,4 @@
-"""Unit test cho PaymentService.refund_order: repo giả in-memory, cổng giả, không cần DB."""
+"""Unit test cho PaymentService.refund_order và outbox relay: repo giả in-memory, cổng giả, không cần DB."""
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -44,6 +44,51 @@ class FakeTransactionRepo:
         return [(r["type"], r["status"]) for r in self.rows if r["order_id"] == order_id]
 
 
+class FakeOutboxRepo:
+    """Outbox in-memory, cùng ngữ nghĩa thuê việc / mã rào `attempts` như bản SQL."""
+
+    def __init__(self):
+        self.rows = []
+
+    def add(self, *, kind, order_id, provider, payment_id, amount, payload, now):
+        row = SimpleNamespace(id=len(self.rows) + 1, kind=kind, order_id=order_id, provider=provider,
+                              payment_id=payment_id, amount=amount, payload=payload, status="pending",
+                              attempts=0, last_error=None, created_at=now, next_attempt_at=now, sent_at=None)
+        self.rows.append(row)
+        return row
+
+    def claim_next(self, now, lease_until):
+        due = [r for r in self.rows if r.status == "pending" and r.next_attempt_at <= now]
+        if not due:
+            return None
+        row = min(due, key=lambda r: (r.next_attempt_at, r.id))
+        row.attempts += 1
+        row.next_attempt_at = lease_until
+        return row
+
+    def _row(self, message_id, attempt):
+        row = self.rows[message_id - 1]
+        return row if row.status == "pending" and row.attempts == attempt else None
+
+    def mark_sent(self, message_id, attempt, now):
+        if row := self._row(message_id, attempt):
+            row.status, row.sent_at = "sent", now
+        return row is not None
+
+    def mark_retry(self, message_id, attempt, error, next_attempt_at):
+        if row := self._row(message_id, attempt):
+            row.last_error, row.next_attempt_at = error, next_attempt_at
+        return row is not None
+
+    def mark_dead(self, message_id, attempt, error):
+        if row := self._row(message_id, attempt):
+            row.status, row.last_error = "dead", error
+        return row is not None
+
+    def of_kind(self, kind):
+        return [r for r in self.rows if r.kind == kind]
+
+
 class FakeOrderRepoWithRefund(FakeOrderRepo):
     def mark_refunded(self, order_id, user_id):
         o = self.orders.get(order_id)
@@ -58,11 +103,15 @@ class FakeGateway:
 
     def __init__(self):
         self.refunds = []
-        self.fail = False
+        self.request_ids = []
+        self.fail = 0  # số lần tới sẽ lỗi; True = lỗi mãi
 
-    def refund(self, payment_id, amount, reason, payment_raw=""):
+    def refund(self, payment_id, amount, reason, payment_raw="", request_id=None):
         self.refunds.append((payment_id, amount, reason))
+        self.request_ids.append(request_id)
         if self.fail:
+            if self.fail is not True:
+                self.fail -= 1
             raise PaymentGatewayError("gateway down")
         return RefundResult(True, {"refund_id": "rf_1"})
 
@@ -74,6 +123,7 @@ def uow():
     uow = FakeUnitOfWork(FakeOrderRepoWithRefund(), FakeTicketTypeRepo(ticket_types), FakeConcertRepo(concerts))
     uow.tickets = FakeTicketRepo()
     uow.transactions = FakeTransactionRepo()
+    uow.payment_outbox = FakeOutboxRepo()
     return uow
 
 
@@ -90,7 +140,8 @@ def clock():
 @pytest.fixture
 def svc(uow, gateway, clock):
     return PaymentService(lambda: uow, gateway, lambda ticket_id: f"T{ticket_id}",
-                          clock=lambda: clock.now, refund_cutoff_hours=24)
+                          clock=lambda: clock.now, refund_cutoff_hours=24, outbox_max_attempts=3,
+                          outbox_lease_seconds=60, outbox_retry_base_seconds=10)
 
 
 def paid_order(uow, user_id=1, quantity=2):
@@ -106,17 +157,25 @@ def paid_order(uow, user_id=1, quantity=2):
     return order
 
 
-def test_refund_returns_stock_logs_and_calls_gateway(svc, uow, gateway):
+def test_refund_returns_stock_and_queues_refund_in_one_transaction(svc, uow, gateway):
     order = paid_order(uow)
     result = svc.refund_order(1, order.id)
 
     assert result.status == "refunded" and uow.orders.get_by_id(order.id).status == "refunded"
     assert uow.ticket_types.items[10].remaining == 3
     assert uow.tickets.released == [(order.id, "sold")]
+    # Request không gọi cổng: lệnh hoàn nằm trong outbox, commit cùng thay đổi trạng thái đơn.
+    assert gateway.refunds == [] and uow.commits == 1
+    (message,) = uow.payment_outbox.of_kind("refund")
+    assert (message.payment_id, message.amount, message.status) == ("pay_1", Decimal("200"), "pending")
+    assert uow.transactions.events(order.id)[-1] == ("refund", "pending")
+
+    assert svc.drain_outbox() == 1
     assert gateway.refunds == [("pay_1", Decimal("200"), "cancelled by customer")]
+    assert gateway.request_ids == ["refund:fake:pay_1"]
+    assert message.status == "sent" and message.attempts == 1
     assert uow.transactions.events(order.id) == [("payment", "pending"), ("payment", "succeeded"),
                                                  ("refund", "pending"), ("refund", "succeeded")]
-    assert uow.commits == 2  # một transaction hoàn kho, một transaction ghi kết quả cổng
 
 
 def test_refund_window_boundary(svc, uow, gateway, clock):
@@ -157,12 +216,69 @@ def test_refund_lost_race_does_not_release(svc, uow, gateway):
     with pytest.raises(InvalidState, match="no longer paid"):
         svc.refund_order(1, order.id)
     assert uow.tickets.released == [] and uow.ticket_types.items[10].remaining == 1
-    assert gateway.refunds == [] and uow.commits == 0
+    assert gateway.refunds == [] and uow.commits == 0 and uow.payment_outbox.rows == []
 
 
-def test_refund_gateway_failure_still_refunds_order_and_logs_failure(svc, uow, gateway):
+def test_refund_gateway_failure_retries_with_backoff_and_same_request_id(svc, uow, gateway, clock):
     order = paid_order(uow)
-    gateway.fail = True
+    gateway.fail = 2
     assert svc.refund_order(1, order.id).status == "refunded"
     assert uow.ticket_types.items[10].remaining == 3
+    (message,) = uow.payment_outbox.of_kind("refund")
+
+    assert svc.drain_outbox() == 1  # lần 1 lỗi, lần sau chưa tới hạn
+    assert (message.status, message.attempts, message.last_error) == ("pending", 1, "gateway down")
+    assert message.next_attempt_at == NOW + timedelta(seconds=10)
+    assert uow.transactions.events(order.id)[-1] == ("refund", "pending")  # sổ chưa có kết quả
+
+    clock.now = NOW + timedelta(seconds=10)
+    assert svc.drain_outbox() == 1  # lần 2 lỗi, backoff gấp đôi
+    assert message.next_attempt_at == clock.now + timedelta(seconds=20)
+
+    clock.now += timedelta(seconds=20)
+    assert svc.drain_outbox() == 1  # lần 3 thành công
+    assert message.status == "sent" and message.attempts == 3
+    assert gateway.request_ids == ["refund:fake:pay_1"] * 3  # cùng một lệnh hoàn ở phía cổng
+    assert uow.transactions.events(order.id)[-1] == ("refund", "succeeded")
+
+
+def test_refund_gives_up_after_max_attempts(svc, uow, gateway, clock):
+    order = paid_order(uow)
+    gateway.fail = True
+    svc.refund_order(1, order.id)
+    (message,) = uow.payment_outbox.of_kind("refund")
+    for _ in range(3):
+        svc.drain_outbox()
+        clock.now += timedelta(hours=1)
+    assert (message.status, message.attempts) == ("dead", 3)
+    assert svc.drain_outbox() == 0 and len(gateway.refunds) == 3
     assert uow.transactions.events(order.id)[-2:] == [("refund", "pending"), ("refund", "failed")]
+
+
+def test_crash_after_claim_before_send_is_recovered_after_lease(svc, uow, gateway, clock):
+    """Relay nhận việc rồi chết trước khi gọi cổng: hết hạn thuê, relay khác gửi lại."""
+    order = paid_order(uow)
+    svc.refund_order(1, order.id)
+    (message,) = uow.payment_outbox.of_kind("refund")
+    svc._claim_outbox()  # nhận việc rồi "chết"
+
+    assert svc.drain_outbox() == 0  # còn trong hạn thuê
+    clock.now = NOW + timedelta(seconds=60)
+    assert svc.drain_outbox() == 1
+    assert message.status == "sent" and message.attempts == 2 and len(gateway.refunds) == 1
+
+
+def test_stale_relay_cannot_overwrite_newer_attempt(svc, uow, gateway, clock):
+    """Relay chậm quá hạn thuê ghi kết quả sau khi relay khác đã nhận lại: bị bỏ qua."""
+    order = paid_order(uow)
+    svc.refund_order(1, order.id)
+    (message,) = uow.payment_outbox.of_kind("refund")
+    stale = svc._claim_outbox()
+    clock.now = NOW + timedelta(seconds=60)
+    fresh = svc._claim_outbox()
+
+    svc._finish_outbox(stale, False, {}, "late failure")
+    assert message.last_error is None and message.attempts == 2
+    svc._finish_outbox(fresh, True, {"refund_id": "rf_1"}, None)
+    assert message.status == "sent"
+    assert uow.transactions.events(order.id).count(("refund", "succeeded")) == 1

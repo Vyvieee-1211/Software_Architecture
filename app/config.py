@@ -81,6 +81,17 @@ ORDER_WORKERS = _number("ORDER_WORKERS", 2, int, 0)
 ORDER_WORKER_POLL_SECONDS = _number("ORDER_WORKER_POLL_SECONDS", 0.5, float, 0.01)
 # Một yêu cầu làm worker lỗi bất ngờ chừng này lần thì bị đánh dấu failed (poison message).
 ORDER_REQUEST_MAX_ATTEMPTS = _number("ORDER_REQUEST_MAX_ATTEMPTS", 3, int, 1)
+# --- Transactional Outbox của thanh toán (hoàn tiền, sự kiện xuất vé) ---
+# Số luồng relay mỗi tiến trình; 0 = không chạy (test tự gọi drain_outbox()).
+PAYMENT_OUTBOX_WORKERS = _number("PAYMENT_OUTBOX_WORKERS", 1, int, 0)
+# Relay ngủ tối đa chừng này giây khi không có việc (việc mới trong cùng tiến trình đánh thức ngay).
+PAYMENT_OUTBOX_POLL_SECONDS = _number("PAYMENT_OUTBOX_POLL_SECONDS", 1, float, 0.01)
+# Gửi thất bại chừng này lần thì dòng outbox thành `dead` (xử lý tay) và sổ ghi `refund/failed`.
+PAYMENT_OUTBOX_MAX_ATTEMPTS = _number("PAYMENT_OUTBOX_MAX_ATTEMPTS", 8, int, 1)
+# Thời gian một relay giữ việc khi đang gọi cổng; phải lớn hơn timeout gọi cổng (10 s).
+PAYMENT_OUTBOX_LEASE_SECONDS = _number("PAYMENT_OUTBOX_LEASE_SECONDS", 60, float, 1)
+# Chờ trước lần gửi lại thứ n: base × 2^(n-1), tối đa 15 phút.
+PAYMENT_OUTBOX_RETRY_BASE_SECONDS = _number("PAYMENT_OUTBOX_RETRY_BASE_SECONDS", 5, float, 0)
 # Giá trị header Retry-After gợi ý client chờ trước khi hỏi lại trạng thái yêu cầu.
 ORDER_STATUS_RETRY_AFTER_SECONDS = _number("ORDER_STATUS_RETRY_AFTER_SECONDS", 1, int, 1)
 # Đơn đã thanh toán chỉ được hủy (hoàn toàn bộ tiền) trước giờ diễn ít nhất chừng này giờ.

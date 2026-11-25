@@ -18,7 +18,7 @@ from app.integrations import build_payment_gateway
 from app.integrations.vnpay import VN_TZ, VNPayGateway
 from app.services.errors import InvalidWebhookSignature, PaymentGatewayError
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
-from tests.test_booking_flow import hold, remaining, start_payment
+from tests.test_booking_flow import drain_outbox, hold, remaining, start_payment
 
 SECRET = "VNPAYSECRET1234567890"
 TMN = "TMNTEST1"
@@ -177,8 +177,12 @@ def test_vnpay_flow_through_api(client, gateway, api_calls, monkeypatch):
     r = client.delete(f"/orders/{order['id']}", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "refunded"
     assert remaining(client) == 3
+    assert api_calls["requests"] == []  # request hủy không gọi cổng; relay outbox gửi sau
+    drain_outbox()
     (sent,) = api_calls["requests"]
     assert sent["vnp_Command"] == "refund" and sent["vnp_TransactionNo"] == "14000001"
+    # Mã yêu cầu cố định theo giao dịch: relay gửi lại cùng lệnh hoàn với cùng vnp_RequestId.
+    assert sent["vnp_RequestId"] == hashlib.md5(f"refund:vnpay:{payment['payment_id']}".encode()).hexdigest()
     assert sent["vnp_TxnRef"] == payment["payment_id"] and sent["vnp_Amount"] == 10000
 
 

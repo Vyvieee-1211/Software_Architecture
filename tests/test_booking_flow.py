@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from app.api import deps
 from app.repositories import database
 from app.services.errors import PaymentGatewayError
-from app.repositories.models import Concert, Order, Ticket, TicketType, Transaction
+from app.repositories.models import Concert, Order, PaymentOutbox, Ticket, TicketType, Transaction
 from tests.conftest import add_ticket_type
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
 
@@ -35,6 +35,10 @@ def start_payment(client, headers, order_id):
 def pay(client, payment, result="success"):
     token = parse_qs(urlparse(payment["payment_url"]).query)["token"][0]
     return client.post("/mock-gateway/pay", json={"token": token, "result": result})
+
+
+def drain_outbox():
+    return deps.get_payment_service(deps.get_payment_gateways()).drain_outbox()
 
 
 def expire_now(order_id):
@@ -174,6 +178,7 @@ def test_payment_arriving_after_expiry_is_refunded_not_issued(client):
     r = pay(client, payment)
     assert r.json()["result"] == "refund_pending"
     assert ticket_rows("sold") == 0
+    drain_outbox()  # relay gửi lệnh hoàn đã ghi trong outbox
     with database.SessionLocal() as db:
         events = db.execute(select(Transaction.type, Transaction.status)
                             .where(Transaction.order_id == order["id"]).order_by(Transaction.id)).all()
@@ -288,6 +293,7 @@ def test_refund_paid_order_returns_tickets_and_revokes_qr(client):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "refunded"
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "refunded"
+    drain_outbox()
 
     assert remaining(client) == 3 and ticket_rows("available") == 3 and ticket_rows("sold") == 0
     assert client.get(f"/orders/{order['id']}/tickets", headers=h).json() == []  # vé không còn thuộc đơn
@@ -336,19 +342,25 @@ def test_refund_other_users_order_forbidden(client):
     assert client.get(f"/orders/{order['id']}", headers=owner).json()["status"] == "paid"
 
 
-def test_refund_gateway_failure_is_logged_for_reconciliation(client, monkeypatch):
-    """Vé đã về kho, cổng hoàn tiền lỗi: đơn vẫn `refunded`, log ghi `refund/failed` để đối soát."""
+def test_refund_gateway_failure_keeps_refund_in_outbox(client, monkeypatch):
+    """Vé đã về kho, cổng hoàn tiền lỗi: đơn vẫn `refunded`, lệnh hoàn nằm lại outbox để
+    relay gửi lại; sổ chưa có kết quả cho tới khi gửi được (hoặc bỏ cuộc)."""
     h = auth_header(client)
     order = paid_order(client, h, quantity=1)
 
-    def broken_refund(payment_id, amount, reason, payment_raw=""):
+    def broken_refund(payment_id, amount, reason, payment_raw="", request_id=None):
         raise PaymentGatewayError("gateway down")
 
     monkeypatch.setattr(deps.payment_gateway, "refund", broken_refund)
     r = client.delete(f"/orders/{order['id']}", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "refunded"
     assert remaining(client) == 3
-    assert events(order["id"])[-2:] == [("refund", "pending"), ("refund", "failed")]
+    drain_outbox()
+    assert events(order["id"])[-1] == ("refund", "pending")
+    with database.SessionLocal() as db:
+        refund = db.scalar(select(PaymentOutbox).where(PaymentOutbox.order_id == order["id"],
+                                                       PaymentOutbox.kind == "refund"))
+        assert (refund.status, refund.attempts, refund.last_error) == ("pending", 1, "gateway down")
 
 
 def test_refund_does_not_count_toward_hold_limit(client):

@@ -8,6 +8,8 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["HOLD_SWEEP_INTERVAL_SECONDS"] = "0"
 # Không chạy worker hàng đợi đặt vé: test tự gọi drain() để xử lý một cách tất định.
 os.environ["ORDER_WORKERS"] = "0"
+# Không chạy relay outbox thanh toán: test tự gọi drain_outbox() (xem tests/test_payment_outbox.py).
+os.environ["PAYMENT_OUTBOX_WORKERS"] = "0"
 # Tắt rate limit: test đăng ký nhiều user từ cùng một "IP"; rate limit có test riêng
 # (tests/test_waiting_room.py) tự gắn bộ giới hạn nhỏ.
 for _name in ("AUTH", "ORDERS", "ORDER_STATUS", "WAITING_ROOM"):
