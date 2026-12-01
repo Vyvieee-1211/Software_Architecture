@@ -7,11 +7,16 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config
-from app.api.deps import get_order_request_service, get_order_service
+from app.api.deps import (
+    get_order_request_service, get_order_service, get_payment_gateways, get_payment_service,
+)
 from app.api.load_shedding import LoadShedder
 from app.api.rate_limit import RateLimitExceeded
 from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments, waiting_room
+from app.integrations import payment_providers
+from app.inbox_worker import build_inbox_worker
 from app.order_worker import OrderRequestWorker
+from app.outbox_relay import build_outbox_relay
 from app.repositories.database import init_db
 from app.services import errors
 from app.services.infrastructure_errors import DatabaseUnavailable
@@ -28,6 +33,15 @@ async def lifespan(app: FastAPI):
     if config.ORDER_WORKERS > 0:
         background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
                                              config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
+    if config.PAYMENT_INBOX_WORKERS > 0:
+        background.append(build_inbox_worker(
+            lambda: get_payment_service(get_payment_gateways()).process_next_inbox(),
+            config.PAYMENT_INBOX_WORKERS, config.PAYMENT_INBOX_POLL_SECONDS))
+    if config.PAYMENT_OUTBOX_WORKERS > 0:
+        # Không phụ thuộc request: dùng bộ cổng của tiến trình (get_payment_gateways), không qua Depends.
+        background.append(build_outbox_relay(
+            lambda: get_payment_service(get_payment_gateways()).relay_next(),
+            config.PAYMENT_OUTBOX_WORKERS, config.PAYMENT_OUTBOX_POLL_SECONDS))
     for task in background:
         task.start()
     yield
@@ -48,7 +62,7 @@ app.include_router(waiting_room.router)
 app.include_router(orders.router)
 app.include_router(concert_management.router)
 app.include_router(payments.router)
-if config.PAYMENT_PROVIDER == "mock":
+if "mock" in payment_providers():
     app.include_router(mock_gateway.router)
 
 
@@ -67,6 +81,7 @@ ERROR_STATUS = {
     errors.HoldExpired: 409,
     errors.InvalidWebhookSignature: 401,
     errors.PaymentGatewayError: 502,
+    errors.UnsupportedPaymentProvider: 400,
     errors.RefundWindowClosed: 409,
     errors.WaitingRoomRequired: 403,
 }

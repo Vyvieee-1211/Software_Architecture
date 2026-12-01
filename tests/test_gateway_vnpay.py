@@ -18,7 +18,7 @@ from app.integrations import build_payment_gateway
 from app.integrations.vnpay import VN_TZ, VNPayGateway
 from app.services.errors import InvalidWebhookSignature, PaymentGatewayError
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
-from tests.test_booking_flow import hold, remaining, start_payment
+from tests.test_booking_flow import drain_inbox, drain_outbox, hold, remaining, start_payment
 
 SECRET = "VNPAYSECRET1234567890"
 TMN = "TMNTEST1"
@@ -161,9 +161,11 @@ def test_vnpay_flow_through_api(client, gateway, api_calls, monkeypatch):
     # IPN không rõ giao dịch → 01.
     assert client.get("/payments/webhook?" + ipn_query("o0-unknown", 100)).json()["RspCode"] == "01"
 
-    # IPN thành công → đơn paid, vé có QR; gửi lặp → 02.
+    # IPN thành công → ghi inbox, trả 00 ngay; worker chốt → đơn paid, vé có QR; gửi lặp → 02.
     query = ipn_query(payment["payment_id"], 100)
     assert client.get("/payments/webhook?" + query).json() == {"RspCode": "00", "Message": "Confirm Success"}
+    assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "held"
+    assert drain_inbox() == 1
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
     tickets = client.get(f"/orders/{order['id']}/tickets", headers=h).json()
     assert len(tickets) == 1 and tickets[0]["qr_code"]
@@ -177,8 +179,12 @@ def test_vnpay_flow_through_api(client, gateway, api_calls, monkeypatch):
     r = client.delete(f"/orders/{order['id']}", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "refunded"
     assert remaining(client) == 3
+    assert api_calls["requests"] == []  # request hủy không gọi cổng; relay outbox gửi sau
+    drain_outbox()
     (sent,) = api_calls["requests"]
     assert sent["vnp_Command"] == "refund" and sent["vnp_TransactionNo"] == "14000001"
+    # Mã yêu cầu cố định theo giao dịch: relay gửi lại cùng lệnh hoàn với cùng vnp_RequestId.
+    assert sent["vnp_RequestId"] == hashlib.md5(f"refund:vnpay:{payment['payment_id']}".encode()).hexdigest()
     assert sent["vnp_TxnRef"] == payment["payment_id"] and sent["vnp_Amount"] == 10000
 
 
@@ -189,3 +195,37 @@ def test_post_webhook_and_get_ipn_are_provider_specific(client, gateway, monkeyp
     monkeypatch.setattr(deps, "payment_gateway", gateway)
     r = client.post("/payments/webhook", content=b"")
     assert r.status_code == 401 and r.json()["error"] == "InvalidWebhookSignature"
+
+
+def test_vnpay_return_url_settles_order_without_ipn(client, gateway, api_calls, monkeypatch):
+    """Sandbox trên localhost: IPN không tới được, khách quay về /payments/return là đủ chốt đơn."""
+    monkeypatch.setattr(deps, "payment_gateway", gateway)
+    h = auth_header(client)
+    order = hold(client, h, quantity=1)
+    payment = start_payment(client, h, order["id"])
+    query = ipn_query(payment["payment_id"], 100)
+
+    r = client.get("/payments/return?" + query, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith(f"/#/orders/{order['id']}")
+    assert drain_inbox() == 1
+    assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
+    (ticket,) = client.get(f"/orders/{order['id']}/tickets", headers=h).json()
+
+    # IPN tới sau (hoặc khách tải lại trang quay về): trùng lặp, không xuất vé lần hai.
+    assert client.get("/payments/webhook?" + query).json()["RspCode"] == "02"
+    assert client.get("/payments/return?" + query, follow_redirects=False).status_code == 303
+    assert drain_inbox() == 0  # inbox chỉ có một dòng cho sự kiện này
+
+    # Ảnh QR là file SVG độc lập (có xmlns) để thẻ <img> hiển thị được.
+    qr = client.get(f"/orders/{order['id']}/tickets/{ticket['id']}/qr", headers=h)
+    assert qr.status_code == 200 and b'xmlns="http://www.w3.org/2000/svg"' in qr.content
+
+
+def test_payment_return_url_survives_env_loaders_that_strip_hash():
+    """VS Code (python.terminal.useEnvFile) coi `#` trong .env là chú thích: còn lại gốc web."""
+    from app.config import payment_return_url
+    base = "http://localhost:8000"
+    assert payment_return_url(None, base) == "http://localhost:8000/#/orders"
+    assert payment_return_url("", base) == "http://localhost:8000/#/orders"
+    assert payment_return_url("http://localhost:8000/", base) == "http://localhost:8000/#/orders"
+    assert payment_return_url("https://web.test/#/orders", base) == "https://web.test/#/orders"

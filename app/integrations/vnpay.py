@@ -130,8 +130,12 @@ class VNPayGateway:
         except (KeyError, InvalidOperation) as exc:
             raise InvalidWebhookSignature("malformed VNPay IPN") from exc
 
+    def parse_return(self, query: str) -> PaymentEvent:
+        """Khách được đưa về vnp_ReturnUrl với đúng bộ tham số đã ký như IPN."""
+        return self.parse_webhook({}, query.encode())
+
     def refund(self, payment_id: str, amount: Decimal, reason: str,
-               payment_raw: str = "") -> RefundResult:
+               payment_raw: str = "", request_id: str | None = None) -> RefundResult:
         try:
             paid = json.loads(payment_raw) if payment_raw else {}
         except ValueError:
@@ -142,7 +146,10 @@ class VNPayGateway:
             raise PaymentGatewayError("VNPay refund needs vnp_TransactionNo and vnp_PayDate from the IPN")
 
         fields = {
-            "vnp_RequestId": uuid.uuid4().hex,
+            # Tối đa 32 ký tự. Suy ra cố định từ request_id để mọi lần gửi lại của cùng lệnh
+            # hoàn mang cùng mã: VNPay coi đó là yêu cầu trùng thay vì một lệnh hoàn mới.
+            "vnp_RequestId": (hashlib.md5(request_id.encode()).hexdigest() if request_id
+                              else uuid.uuid4().hex),
             "vnp_Version": VERSION,
             "vnp_Command": "refund",
             "vnp_TmnCode": self._tmn_code,

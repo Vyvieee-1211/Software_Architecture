@@ -148,6 +148,17 @@ class TicketResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PayRequest(BaseModel):
+    provider: str | None = Field(
+        default=None,
+        description="Cổng khách chọn (một trong GET /payments/providers); bỏ trống = cổng mặc định.",
+    )
+
+
+class PaymentProvidersResponse(BaseModel):
+    providers: list[str] = Field(description="Các cổng đang bật, cổng mặc định đứng đầu.")
+
+
 class PaymentResponse(BaseModel):
     order_id: int
     payment_id: str
@@ -159,9 +170,9 @@ class PaymentResponse(BaseModel):
 
 
 class WebhookResponse(BaseModel):
-    result: str = Field(description="paid | failed | refund_pending | duplicate")
+    result: str = Field(description="accepted: đã ghi vào inbox, đơn được chốt ngay sau đó · "
+                                    "duplicate: sự kiện này đã nhận trước đó")
     order_id: int
-    order_status: str
 
 
 class MockPayRequest(BaseModel):

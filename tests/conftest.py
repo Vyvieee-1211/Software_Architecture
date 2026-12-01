@@ -8,6 +8,10 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["HOLD_SWEEP_INTERVAL_SECONDS"] = "0"
 # Không chạy worker hàng đợi đặt vé: test tự gọi drain() để xử lý một cách tất định.
 os.environ["ORDER_WORKERS"] = "0"
+# Không chạy relay outbox thanh toán: test tự gọi drain_outbox() (xem tests/test_payment_outbox.py).
+os.environ["PAYMENT_OUTBOX_WORKERS"] = "0"
+# Không chạy worker inbox thanh toán: test tự gọi drain_inbox() (xem tests/test_payment_inbox.py).
+os.environ["PAYMENT_INBOX_WORKERS"] = "0"
 # Tắt rate limit: test đăng ký nhiều user từ cùng một "IP"; rate limit có test riêng
 # (tests/test_waiting_room.py) tự gắn bộ giới hạn nhỏ.
 for _name in ("AUTH", "ORDERS", "ORDER_STATUS", "WAITING_ROOM"):
@@ -15,6 +19,8 @@ for _name in ("AUTH", "ORDERS", "ORDER_STATUS", "WAITING_ROOM"):
 # Tắt cache danh sách concert để test đọc thấy ngay dữ liệu vừa ghi; cache có test riêng
 # (tests/test_catalog_cache.py) tự bật lại.
 os.environ["CATALOG_CACHE_TTL_SECONDS"] = "0"
+# Test dùng cổng giả lập, không phụ thuộc cổng thật bật trong .env của máy chạy test.
+os.environ["PAYMENT_PROVIDER"] = "mock"
 
 from app.repositories.models import TicketType  # noqa: E402
 from app.repositories.ticket_repo import TicketRepository  # noqa: E402

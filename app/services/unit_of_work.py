@@ -135,6 +135,57 @@ class OrderRequests(Protocol):
     def record_crash(self, request_id: int, detail: str, max_attempts: int, now: datetime) -> bool: ...
 
 
+class OutboxRecord(Protocol):
+    id: int
+    kind: str
+    order_id: int
+    provider: str
+    payment_id: str
+    amount: Decimal
+    payload: str
+    status: str
+    attempts: int
+    last_error: str | None
+    created_at: datetime
+    next_attempt_at: datetime
+    sent_at: datetime | None
+
+
+class PaymentOutbox(Protocol):
+    def add(self, *, kind: str, order_id: int, provider: str, payment_id: str,
+            amount: Decimal, payload: str, now: datetime) -> OutboxRecord: ...
+    def claim_next(self, now: datetime, lease_until: datetime) -> OutboxRecord | None: ...
+    def mark_sent(self, message_id: int, attempt: int, now: datetime) -> bool: ...
+    def mark_retry(self, message_id: int, attempt: int, error: str, next_attempt_at: datetime) -> bool: ...
+    def mark_dead(self, message_id: int, attempt: int, error: str) -> bool: ...
+
+
+class InboxRecord(Protocol):
+    id: int
+    provider: str
+    payment_id: str
+    event_key: str
+    order_id: int
+    amount: Decimal
+    raw: str
+    status: str
+    result: str | None
+    attempts: int
+    last_error: str | None
+    received_at: datetime
+    next_attempt_at: datetime
+    processed_at: datetime | None
+
+
+class PaymentInbox(Protocol):
+    def add(self, *, provider: str, payment_id: str, event_key: str, order_id: int,
+            amount: Decimal, raw: str, now: datetime) -> int | None: ...
+    def claim_next(self, now: datetime) -> InboxRecord | None: ...
+    def mark_done(self, event_id: int, attempts: int, result: str, now: datetime) -> bool: ...
+    def mark_retry(self, event_id: int, attempts: int, error: str, next_attempt_at: datetime) -> bool: ...
+    def mark_failed(self, event_id: int, attempts: int, error: str, now: datetime) -> bool: ...
+
+
 class WaitingRoomEntryRecord(Protocol):
     id: int
     concert_id: int
@@ -160,6 +211,8 @@ class UnitOfWork(Protocol):
     transactions: Transactions
     order_requests: OrderRequests
     waiting_room: WaitingRoom
+    payment_outbox: PaymentOutbox
+    payment_inbox: PaymentInbox
 
     def __enter__(self) -> Self: ...
 

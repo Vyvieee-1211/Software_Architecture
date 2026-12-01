@@ -59,8 +59,11 @@ class MockPaymentGateway:
             raise InvalidWebhookSignature("malformed webhook body") from exc
 
     def refund(self, payment_id: str, amount: Decimal, reason: str,
-               payment_raw: str = "") -> RefundResult:
-        return RefundResult(True, {"refund_id": f"mock_rf_{uuid.uuid4().hex}",
+               payment_raw: str = "", request_id: str | None = None) -> RefundResult:
+        # Cùng request_id → cùng mã hoàn, như một cổng thật xử lý idempotent.
+        key = request_id or uuid.uuid4().hex
+        refund_id = f"mock_rf_{hashlib.sha256(key.encode()).hexdigest()[:32]}"
+        return RefundResult(True, {"refund_id": refund_id, "request_id": request_id,
                                    "payment_id": payment_id, "amount": str(amount), "reason": reason})
 
     # --- Phía "bên thứ ba" (chỉ cổng giả lập mới có) -------------------------

@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from app.api import deps
 from app.repositories import database
 from app.services.errors import PaymentGatewayError
-from app.repositories.models import Concert, Order, Ticket, TicketType, Transaction
+from app.repositories.models import Concert, Order, PaymentOutbox, Ticket, TicketType, Transaction
 from tests.conftest import add_ticket_type
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
 
@@ -32,9 +32,25 @@ def start_payment(client, headers, order_id):
     return r.json()
 
 
-def pay(client, payment, result="success"):
+def pay(client, payment, result="success", settle=True):
+    """Cổng giả lập báo kết quả. Webhook chỉ ghi inbox; `settle` cho worker inbox chốt luôn."""
     token = parse_qs(urlparse(payment["payment_url"]).query)["token"][0]
-    return client.post("/mock-gateway/pay", json={"token": token, "result": result})
+    r = client.post("/mock-gateway/pay", json={"token": token, "result": result})
+    if settle:
+        drain_inbox()
+    return r
+
+
+def drain_inbox():
+    return deps.get_payment_service(deps.get_payment_gateways()).drain_inbox()
+
+
+def drain_outbox():
+    return deps.get_payment_service(deps.get_payment_gateways()).drain_outbox()
+
+
+def order_status(client, headers, order_id):
+    return client.get(f"/orders/{order_id}", headers=headers).json()["status"]
 
 
 def expire_now(order_id):
@@ -73,7 +89,7 @@ def test_successful_payment_issues_qr_tickets(client):
 
     r = pay(client, payment)
     assert r.status_code == 200
-    assert r.json() == {"result": "paid", "order_id": order["id"], "order_status": "paid"}
+    assert r.json() == {"result": "accepted", "order_id": order["id"]}
 
     paid = client.get(f"/orders/{order['id']}", headers=h).json()
     assert paid["status"] == "paid" and paid["paid_at"] is not None
@@ -95,7 +111,8 @@ def test_failed_payment_returns_tickets(client):
     h = auth_header(client)
     order = hold(client, h, quantity=2)
     r = pay(client, start_payment(client, h, order["id"]), result="failed")
-    assert r.json() == {"result": "failed", "order_id": order["id"], "order_status": "failed"}
+    assert r.json() == {"result": "accepted", "order_id": order["id"]}
+    assert order_status(client, h, order["id"]) == "failed"
     assert remaining(client) == 3
     assert ticket_rows("available") == 3
 
@@ -104,7 +121,7 @@ def test_duplicate_webhook_is_applied_once(client):
     h = auth_header(client)
     order = hold(client, h, quantity=1)
     payment = start_payment(client, h, order["id"])
-    assert pay(client, payment).json()["result"] == "paid"
+    assert pay(client, payment).json()["result"] == "accepted"
     assert pay(client, payment).json()["result"] == "duplicate"
     with database.SessionLocal() as db:
         events = db.execute(select(Transaction.type, Transaction.status)
@@ -136,7 +153,10 @@ def test_webhook_through_real_endpoint(client):
     payment = start_payment(client, h, order["id"])
     headers, body = deps.payment_gateway.build_webhook(payment["payment_id"], 100, True)
     r = client.post("/payments/webhook", content=body, headers=headers)
-    assert r.status_code == 200 and r.json()["result"] == "paid"
+    assert r.status_code == 200 and r.json()["result"] == "accepted"
+    assert order_status(client, h, order["id"]) == "held"  # webhook chỉ ghi inbox
+    assert drain_inbox() == 1
+    assert order_status(client, h, order["id"]) == "paid"
 
 
 def test_expired_hold_returns_tickets_and_cannot_be_paid(client):
@@ -172,8 +192,9 @@ def test_payment_arriving_after_expiry_is_refunded_not_issued(client):
     expire_now(order["id"])  # khách trả tiền đúng lúc hết 12 phút
 
     r = pay(client, payment)
-    assert r.json()["result"] == "refund_pending"
+    assert r.json()["result"] == "accepted"
     assert ticket_rows("sold") == 0
+    drain_outbox()  # relay gửi lệnh hoàn đã ghi trong outbox
     with database.SessionLocal() as db:
         events = db.execute(select(Transaction.type, Transaction.status)
                             .where(Transaction.order_id == order["id"]).order_by(Transaction.id)).all()
@@ -189,8 +210,10 @@ def test_wrong_amount_is_refunded_not_issued(client):
     order = hold(client, h, quantity=2)
     payment = start_payment(client, h, order["id"])
     headers, body = deps.payment_gateway.build_webhook(payment["payment_id"], 1, True)
-    assert client.post("/payments/webhook", content=body, headers=headers).json()["result"] == "refund_pending"
+    assert client.post("/payments/webhook", content=body, headers=headers).json()["result"] == "accepted"
+    drain_inbox()
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "held"
+    assert events(order["id"])[-1] == ("refund", "pending")
 
 
 def test_cancel_hold_returns_tickets(client):
@@ -275,7 +298,8 @@ def events(order_id):
 
 def paid_order(client, headers, quantity=2):
     order = hold(client, headers, quantity=quantity)
-    assert pay(client, start_payment(client, headers, order["id"])).json()["result"] == "paid"
+    assert pay(client, start_payment(client, headers, order["id"])).json()["result"] == "accepted"
+    assert order_status(client, headers, order["id"]) == "paid"
     return order
 
 
@@ -288,6 +312,7 @@ def test_refund_paid_order_returns_tickets_and_revokes_qr(client):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "refunded"
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "refunded"
+    drain_outbox()
 
     assert remaining(client) == 3 and ticket_rows("available") == 3 and ticket_rows("sold") == 0
     assert client.get(f"/orders/{order['id']}/tickets", headers=h).json() == []  # vé không còn thuộc đơn
@@ -336,19 +361,25 @@ def test_refund_other_users_order_forbidden(client):
     assert client.get(f"/orders/{order['id']}", headers=owner).json()["status"] == "paid"
 
 
-def test_refund_gateway_failure_is_logged_for_reconciliation(client, monkeypatch):
-    """Vé đã về kho, cổng hoàn tiền lỗi: đơn vẫn `refunded`, log ghi `refund/failed` để đối soát."""
+def test_refund_gateway_failure_keeps_refund_in_outbox(client, monkeypatch):
+    """Vé đã về kho, cổng hoàn tiền lỗi: đơn vẫn `refunded`, lệnh hoàn nằm lại outbox để
+    relay gửi lại; sổ chưa có kết quả cho tới khi gửi được (hoặc bỏ cuộc)."""
     h = auth_header(client)
     order = paid_order(client, h, quantity=1)
 
-    def broken_refund(payment_id, amount, reason, payment_raw=""):
+    def broken_refund(payment_id, amount, reason, payment_raw="", request_id=None):
         raise PaymentGatewayError("gateway down")
 
     monkeypatch.setattr(deps.payment_gateway, "refund", broken_refund)
     r = client.delete(f"/orders/{order['id']}", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "refunded"
     assert remaining(client) == 3
-    assert events(order["id"])[-2:] == [("refund", "pending"), ("refund", "failed")]
+    drain_outbox()
+    assert events(order["id"])[-1] == ("refund", "pending")
+    with database.SessionLocal() as db:
+        refund = db.scalar(select(PaymentOutbox).where(PaymentOutbox.order_id == order["id"],
+                                                       PaymentOutbox.kind == "refund"))
+        assert (refund.status, refund.attempts, refund.last_error) == ("pending", 1, "gateway down")
 
 
 def test_refund_does_not_count_toward_hold_limit(client):
@@ -363,7 +394,8 @@ def test_refund_does_not_count_toward_hold_limit(client):
 
 def paid_order_of_type(client, headers, ticket_type_id, quantity):
     order = hold(client, headers, quantity=quantity, ticket_type_id=ticket_type_id)
-    assert pay(client, start_payment(client, headers, order["id"])).json()["result"] == "paid"
+    assert pay(client, start_payment(client, headers, order["id"])).json()["result"] == "accepted"
+    assert order_status(client, headers, order["id"]) == "paid"
     return order
 
 
