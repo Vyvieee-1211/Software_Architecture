@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+from app.services.domain_events import DomainEvent, DomainEvents
 from app.services.errors import (
     BusinessError, Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError,
     RefundWindowClosed, UnsupportedPaymentProvider,
@@ -110,12 +111,14 @@ class PaymentService:
                  outbox_retry_base_seconds: float = 5,
                  on_inbox: Callable[[], None] | None = None,
                  inbox_max_attempts: int = 5,
-                 inbox_retry_base_seconds: float = 2):
+                 inbox_retry_base_seconds: float = 2,
+                 events: DomainEvents | None = None):
         """`gateway`: một cổng, hoặc nhiều cổng {tên: cổng} để khách chọn (cổng đầu là mặc định).
 
         `on_outbox` / `on_inbox`: gọi sau khi commit việc mới vào outbox / sự kiện mới vào
         inbox (đánh thức relay / worker trong cùng tiến trình).
         `outbox_lease_seconds` phải lớn hơn thời gian chờ tối đa của một lời gọi cổng.
+        `events`: nơi phát sự kiện nghiệp vụ (OrderPaid, TicketsIssued) sau khi đã commit.
         """
         self.uow_factory = uow_factory
         self.gateways = dict(gateway) if isinstance(gateway, Mapping) else {gateway.name: gateway}
@@ -125,6 +128,7 @@ class PaymentService:
         self.make_ticket_code = make_ticket_code
         self.clock = clock
         self.execute = execute or (lambda operation: operation())
+        self.events = events if events is not None else DomainEvents()
         # Chỉ hoàn tiền khi còn cách giờ diễn ít nhất chừng này.
         self.refund_cutoff = timedelta(hours=refund_cutoff_hours)
         self.on_outbox = on_outbox or (lambda: None)
@@ -260,7 +264,8 @@ class PaymentService:
         """
         claimed: list[tuple[int, int]] = []  # (id, attempts) của lần thử gần nhất
 
-        def attempt() -> WebhookOutcome | None:
+        def attempt() -> tuple[WebhookOutcome, datetime, float] | None:
+            """Trả (kết quả, thời điểm chốt, độ trễ webhook → chốt tính bằng ms) khi đã commit."""
             claimed.clear()
             with self.uow_factory() as uow:
                 row = uow.payment_inbox.claim_next(self.clock())
@@ -273,15 +278,16 @@ class PaymentService:
                 outcome = self._apply_in(uow, event, row.provider)
                 now = self.clock()
                 # False chỉ xảy ra khi worker khác đã xử lý xong sự kiện này (SQLite): bỏ phần của mình.
-                if uow.payment_inbox.mark_done(event_id, attempts, outcome.result, now):
-                    uow.commit()
-                    logger.info("payment_inbox_done id=%s order=%s result=%s inbox_latency=%.3fs",
-                                event_id, outcome.order.id, outcome.result,
-                                (now - received_at).total_seconds())
-            return outcome
+                if not uow.payment_inbox.mark_done(event_id, attempts, outcome.result, now):
+                    return outcome, now, None
+                uow.commit()
+            latency_ms = (now - received_at).total_seconds() * 1000
+            logger.info("payment_inbox_done id=%s order=%s result=%s inbox_latency=%.3fs",
+                        event_id, outcome.order.id, outcome.result, latency_ms / 1000)
+            return outcome, now, latency_ms
 
         try:
-            outcome = self.execute(attempt)
+            settled = self.execute(attempt)
         except DatabaseUnavailable:
             raise
         except Exception as exc:
@@ -293,10 +299,19 @@ class PaymentService:
                 event_id, attempts, f"{type(exc).__name__}: {exc}",
                 give_up=isinstance(exc, BusinessError) or attempts + 1 >= self.inbox_max_attempts))
             return True
-        if outcome is None:
+        if settled is None:
             return False
+        outcome, settled_at, latency_ms = settled
         if outcome.result in ("paid", "refund_pending"):  # đã ghi việc mới vào outbox
             self.on_outbox()
+        if outcome.result == "paid" and latency_ms is not None:
+            # Phát SAU commit: người nghe không bao giờ thấy sự kiện của một đơn bị rollback.
+            # webhook_to_qr_ms tính từ lúc webhook được ghi vào inbox (received_at), nên gồm cả
+            # thời gian chờ trong hàng đợi, đúng độ trễ khách thật cảm nhận.
+            order = outcome.order
+            self.events.publish(DomainEvent("OrderPaid", order.id, settled_at, order.quantity))
+            self.events.publish(DomainEvent("TicketsIssued", order.id, settled_at, order.quantity,
+                                            webhook_to_qr_ms=latency_ms))
         return True
 
     def drain_inbox(self) -> int:

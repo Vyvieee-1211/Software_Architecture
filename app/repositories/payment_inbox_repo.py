@@ -6,7 +6,7 @@ transaction với việc chốt đơn, nên "đã xử lý" và "đơn đã đ�
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -83,6 +83,11 @@ class PaymentInboxRepository:
     def mark_failed(self, event_id: int, attempts: int, error: str, now: datetime) -> bool:
         return self._finish(event_id, attempts, {"attempts": attempts + 1, "status": "failed",
                                                  "last_error": error[:_ERROR_MAX], "processed_at": now})
+
+    def count_pending(self) -> int:
+        """Số sự kiện chưa xử lý xong (độ dài hàng đợi, cho metric vận hành)."""
+        return self.db.scalar(
+            select(func.count()).select_from(PaymentInbox).where(PaymentInbox.status == "pending"))
 
     def get(self, event_id: int) -> PaymentInbox | None:
         return self.db.get(PaymentInbox, event_id)

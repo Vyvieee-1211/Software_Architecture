@@ -6,7 +6,7 @@ và "có việc phải gửi" luôn cùng được commit hoặc cùng bị roll
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.repositories.models import PaymentOutbox
@@ -75,6 +75,11 @@ class PaymentOutboxRepository:
 
     def mark_dead(self, message_id: int, attempt: int, error: str) -> bool:
         return self._finish(message_id, attempt, {"status": "dead", "last_error": error[:_ERROR_MAX]})
+
+    def count_pending(self) -> int:
+        """Số việc chưa gửi xong (độ dài hàng đợi, cho metric vận hành)."""
+        return self.db.scalar(
+            select(func.count()).select_from(PaymentOutbox).where(PaymentOutbox.status == "pending"))
 
     def list_by_order(self, order_id: int) -> list[PaymentOutbox]:
         return list(self.db.scalars(

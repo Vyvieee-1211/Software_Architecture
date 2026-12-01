@@ -59,6 +59,16 @@ DB_RETRY_MAX_SECONDS = _number("DB_RETRY_MAX_SECONDS", 0.5, float, 0)
 DB_BREAKER_FAILURE_THRESHOLD = _number("DB_BREAKER_FAILURE_THRESHOLD", 5, int, 1)
 DB_BREAKER_WINDOW_SECONDS = _number("DB_BREAKER_WINDOW_SECONDS", 30, float, 0.01)
 DB_BREAKER_RECOVERY_SECONDS = _number("DB_BREAKER_RECOVERY_SECONDS", 10, float, 0.01)
+# Half-open: cho qua 1 → 2 → 4 phép thử; mỗi đợt thành công thì chờ chừng này giây rồi mở đợt sau.
+DB_BREAKER_RAMP_SECONDS = _number("DB_BREAKER_RAMP_SECONDS", 0.25, float, 0)
+# PostgreSQL: chờ mở kết nối tối đa chừng này giây (libpq nhận số nguyên, tối thiểu 2).
+DB_PG_CONNECT_TIMEOUT_SECONDS = _number("DB_PG_CONNECT_TIMEOUT_SECONDS", 2, int, 2)
+
+# --- Quan sát (Domain Events + metric vận hành) ---
+# Chu kỳ ghi log `ops_metrics` (threadpool, pool DB, độ dài các hàng đợi), giây; 0 = tắt.
+OBSERVABILITY_INTERVAL_SECONDS = _number("OBSERVABILITY_INTERVAL_SECONDS", 5, float, 0)
+# >0 thì bật tracemalloc với chừng này frame để theo dõi bộ nhớ Python (dò rò rỉ RAM ở S8); 0 = tắt.
+OBSERVABILITY_TRACEMALLOC_FRAMES = _number("OBSERVABILITY_TRACEMALLOC_FRAMES", 0, int, 0)
 
 ADMIN_EMAILS = frozenset(email.strip().lower() for email in os.getenv("ADMIN_EMAILS", "demo@example.com").split(",") if email.strip())
 
