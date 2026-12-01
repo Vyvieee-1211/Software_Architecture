@@ -14,6 +14,7 @@ from app.api.load_shedding import LoadShedder
 from app.api.rate_limit import RateLimitExceeded
 from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments, waiting_room
 from app.integrations import payment_providers
+from app.inbox_worker import build_inbox_worker
 from app.order_worker import OrderRequestWorker
 from app.outbox_relay import build_outbox_relay
 from app.repositories.database import init_db
@@ -32,6 +33,10 @@ async def lifespan(app: FastAPI):
     if config.ORDER_WORKERS > 0:
         background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
                                              config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
+    if config.PAYMENT_INBOX_WORKERS > 0:
+        background.append(build_inbox_worker(
+            lambda: get_payment_service(get_payment_gateways()).process_next_inbox(),
+            config.PAYMENT_INBOX_WORKERS, config.PAYMENT_INBOX_POLL_SECONDS))
     if config.PAYMENT_OUTBOX_WORKERS > 0:
         # Không phụ thuộc request: dùng bộ cổng của tiến trình (get_payment_gateways), không qua Depends.
         background.append(build_outbox_relay(

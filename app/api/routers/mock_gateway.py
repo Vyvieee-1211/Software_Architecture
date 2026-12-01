@@ -1,7 +1,8 @@
 """Trang thanh toán của cổng GIẢ LẬP. Chỉ được gắn khi PAYMENT_PROVIDER có "mock".
 
 Đóng vai bên thứ ba: khách mở `payment_url`, chọn kết quả, rồi "cổng" gửi webhook có
-chữ ký về hệ thống — đi qua đúng đường xử lý của webhook thật (PaymentService.handle_webhook).
+chữ ký về hệ thống — đi qua đúng đường xử lý của webhook thật (PaymentService.receive_webhook:
+ghi inbox, worker chốt đơn sau).
 """
 from html import escape
 
@@ -72,4 +73,4 @@ def pay(
 ):
     payment_id, amount = gateway.read_checkout_token(body.token)
     headers, webhook_body = gateway.build_webhook(payment_id, amount, body.result == "success")
-    return webhook_response(svc.handle_webhook(headers, webhook_body, provider=gateway.name))
+    return webhook_response(svc.receive_webhook(headers, webhook_body, provider=gateway.name))

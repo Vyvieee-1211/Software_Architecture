@@ -182,6 +182,40 @@ class Transaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class PaymentInbox(Base):
+    """Inbox: sự kiện cổng thanh toán đã kiểm chữ ký, ghi nguyên văn rồi trả lời cổng ngay;
+    worker xử lý (chốt đơn, xuất vé, hoặc ghi lệnh hoàn) sau đó
+    (xem docs/adr-001-payment-inbox-outbox.md).
+
+    event_key: payment:succeeded | payment:failed. Cùng một sự kiện gửi lặp (IPN gửi lại,
+    IPN + trang quay về) chỉ ghi được một dòng nhờ khóa duy nhất.
+    status: pending → done (result = paid | failed | refund_pending | duplicate)
+            | failed (lỗi quá số lần, cần xử lý tay).
+    `received_at` → `processed_at` là độ trễ webhook → vé.
+    """
+
+    __tablename__ = "payment_inbox"
+    __table_args__ = (
+        UniqueConstraint("provider", "payment_id", "event_key", name="uq_payment_inbox_event"),
+        Index("ix_payment_inbox_due", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    payment_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    raw: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    result: Mapped[str | None] = mapped_column(String(20))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class PaymentOutbox(Base):
     """Transactional Outbox: việc phải làm với hệ thống ngoài, ghi CÙNG transaction với thay
     đổi trạng thái đơn rồi được relay gửi đi sau (xem docs/adr-001-payment-inbox-outbox.md).

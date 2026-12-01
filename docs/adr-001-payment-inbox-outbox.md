@@ -1,6 +1,6 @@
 # ADR-001: Thiết kế lại luồng thanh toán bằng Inbox và Transactional Outbox
 
-- **Trạng thái:** Outbox đã triển khai (mục 8); Inbox còn là đề xuất
+- **Trạng thái:** Đã triển khai: Outbox (mục 8), Inbox (mục 9)
 - **Ngày:** 2026-11-25
 - **Phạm vi:** `app/services/payment_service.py`, `app/api/routers/payments.py`, `app/integrations/vnpay.py`, `app/repositories/`
 - **Sửa lỗi:** #6 (webhook làm việc nặng ngay trong request), #8 (lệnh hoàn tiền có thể bị mất)
@@ -251,3 +251,21 @@ Khác với thiết kế ở mục 3.5:
 - `tickets_issued` hiện chỉ ghi log `outbox_latency`; chưa có hệ thống nhận.
 
 Kiểm thử: `tests/test_payment_service.py` (repo giả: backoff, bỏ cuộc, chết sau khi nhận việc, relay cũ không ghi đè), `tests/test_payment_outbox.py` (SQL thật trên SQLite), `tests/test_postgres_concurrency.py::test_competing_relays_send_each_refund_once` (8 relay song song trên PostgreSQL, mỗi lệnh hoàn tới cổng đúng một lần).
+
+## 9. Ghi chú triển khai Inbox
+
+Đã làm (bước 2–3 của mục 6):
+
+- Bảng `payment_inbox` (`app/repositories/models.py`), `PaymentInboxRepository` (`add` = `INSERT ... ON CONFLICT DO NOTHING RETURNING id`, `claim_next` = `FOR UPDATE SKIP LOCKED`, `mark_done` / `mark_retry` / `mark_failed` có điều kiện `status = 'pending' AND attempts = :đã đọc`).
+- `PaymentService.receive_webhook` / `receive_return`: kiểm chữ ký, tra `payment/pending` (không có → `NotFound`, IPN trả `"01"`), ghi inbox, trả `WebhookReceipt(order_id, "accepted" | "duplicate")`. Webhook POST trả `{"result", "order_id"}`; IPN trả `"00"` / `"02"`; trang return ghi inbox rồi redirect.
+- `PaymentService.process_next_inbox`: nhận một sự kiện, chạy `_apply_in` (phần thân `_apply` cũ, không tự commit) và `mark_done(result)` trong **một** transaction. Lỗi nghiệp vụ → `failed` ngay; lỗi bất ngờ → `attempts += 1`, `next_attempt_at = now + base × 2^(n-1)`, quá `PAYMENT_INBOX_MAX_ATTEMPTS` thì `failed`; `DatabaseUnavailable` → để worker nghỉ, sự kiện vẫn `pending`.
+- `app/inbox_worker.py` dùng lại vòng lặp `OrderRequestWorker`, chạy `PAYMENT_INBOX_WORKERS` luồng, được đánh thức qua `on_inbox`; khởi động trong lifespan của `app/main.py`.
+- Bảng có thêm `order_id`, `amount` (để dựng lại `PaymentEvent` không cần parse lại `raw`) và `result` (kết quả chốt, phục vụ đối soát và đo đạc). Log `payment_inbox_done ... inbox_latency=` cho từng sự kiện.
+
+Khác với thiết kế ở mục 3:
+
+- Worker lấy **một** sự kiện mỗi transaction thay vì một lô, để một sự kiện lỗi không kéo cả lô rollback.
+- Không cần hạn thuê như outbox: việc chốt đơn chỉ chạm DB, nên khóa dòng (`FOR UPDATE`) giữ tới hết transaction là đủ; tiến trình chết thì rollback và khóa tự nhả.
+- Đơn vẫn chốt theo `now` của worker, chưa theo `received_at` (mục 5).
+
+Kiểm thử: `tests/test_payment_inbox.py` (webhook chỉ ghi inbox, trùng là một INSERT bị bỏ qua, thử lại có backoff và rollback sạch, `failed` sau số lần tối đa, sai số tiền → lệnh hoàn), các test luồng đặt vé / VNPay / nhiều cổng gọi `drain_inbox()`, `tests/test_postgres_concurrency.py::test_competing_inbox_workers_apply_each_event_once` (8 worker song song trên PostgreSQL) và `test_duplicate_webhooks_in_parallel_apply_once` (8 webhook trùng song song → một dòng inbox).

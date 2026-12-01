@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.repositories.concert_repo import ConcertRepository
 from app.repositories.order_repo import OrderRepository
 from app.repositories.order_request_repo import OrderRequestRepository
+from app.repositories.payment_inbox_repo import PaymentInboxRepository
 from app.repositories.payment_outbox_repo import PaymentOutboxRepository
 from app.repositories.ticket_repo import TicketRepository
 from app.repositories.ticket_type_repo import TicketTypeRepository
@@ -28,6 +29,7 @@ class SqlAlchemyUnitOfWork:
         self.order_requests = OrderRequestRepository(self.session)
         self.waiting_room = WaitingRoomRepository(self.session)
         self.payment_outbox = PaymentOutboxRepository(self.session)
+        self.payment_inbox = PaymentInboxRepository(self.session)
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):

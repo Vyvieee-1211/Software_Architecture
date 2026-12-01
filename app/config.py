@@ -81,6 +81,15 @@ ORDER_WORKERS = _number("ORDER_WORKERS", 2, int, 0)
 ORDER_WORKER_POLL_SECONDS = _number("ORDER_WORKER_POLL_SECONDS", 0.5, float, 0.01)
 # Một yêu cầu làm worker lỗi bất ngờ chừng này lần thì bị đánh dấu failed (poison message).
 ORDER_REQUEST_MAX_ATTEMPTS = _number("ORDER_REQUEST_MAX_ATTEMPTS", 3, int, 1)
+# --- Inbox của thanh toán (webhook / IPN / trang quay về chỉ ghi sự kiện, worker chốt đơn) ---
+# Số luồng worker inbox mỗi tiến trình; 0 = không chạy (test tự gọi drain_inbox()).
+PAYMENT_INBOX_WORKERS = _number("PAYMENT_INBOX_WORKERS", 1, int, 0)
+# Worker ngủ tối đa chừng này giây khi inbox rỗng (sự kiện mới trong cùng tiến trình đánh thức ngay).
+PAYMENT_INBOX_POLL_SECONDS = _number("PAYMENT_INBOX_POLL_SECONDS", 0.5, float, 0.01)
+# Xử lý lỗi bất ngờ chừng này lần thì sự kiện thành `failed` (xử lý tay).
+PAYMENT_INBOX_MAX_ATTEMPTS = _number("PAYMENT_INBOX_MAX_ATTEMPTS", 5, int, 1)
+# Chờ trước lần thử lại thứ n: base × 2^(n-1), tối đa 15 phút.
+PAYMENT_INBOX_RETRY_BASE_SECONDS = _number("PAYMENT_INBOX_RETRY_BASE_SECONDS", 2, float, 0)
 # --- Transactional Outbox của thanh toán (hoàn tiền, sự kiện xuất vé) ---
 # Số luồng relay mỗi tiến trình; 0 = không chạy (test tự gọi drain_outbox()).
 PAYMENT_OUTBOX_WORKERS = _number("PAYMENT_OUTBOX_WORKERS", 1, int, 0)

@@ -43,7 +43,7 @@ def test_late_payment_queues_refund_instead_of_calling_gateway(client, monkeypat
     payment = start_payment(client, h, order["id"])
     expire_now(order["id"])
 
-    assert pay(client, payment).json()["result"] == "refund_pending"
+    assert pay(client, payment).json()["result"] == "accepted"  # pay() cho worker inbox chốt luôn
     assert calls == [] and outbox(order["id"]) == [("refund", "pending", 0)]
     assert drain_outbox() == 1
     assert calls == [f"refund:mock:{payment['payment_id']}"]

@@ -264,6 +264,7 @@ class BaseUser(HttpUser):
             return None
 
     def gateway_pay(self, token, result="success", name="/mock-gateway/pay [POST]"):
+        """Cổng báo kết quả. Webhook chỉ ghi inbox: trả `accepted` | `duplicate`, chưa chốt đơn."""
         with self.client.post("/mock-gateway/pay", json={"token": token, "result": result},
                               name=name, catch_response=True) as r:
             if r.status_code != 200:
@@ -273,12 +274,39 @@ class BaseUser(HttpUser):
             count(f"webhook_{outcome}")
             return outcome
 
+    def wait_settled(self, order_id, started=None, timeout=None):
+        """Hỏi đơn đến khi rời `held` (worker inbox đã chốt). Trả trạng thái cuối, hoặc None.
+
+        Ghi độ trễ webhook → chốt đơn thành chỉ số riêng. Tiền về mà không chốt được (hết
+        hạn, sai số tiền) thì đơn vẫn `held` cho tới khi sweeper chuyển `expired`.
+        """
+        started = started if started is not None else time.monotonic()
+        timeout = timeout or float(os.getenv("SETTLE_TIMEOUT_SECONDS", "15"))
+        while time.monotonic() - started < timeout:
+            r = self.client.get(f"/orders/{order_id}", headers=self.headers, name="/orders/{id} [settle poll]")
+            status = r.json().get("status") if r.status_code == 200 else None
+            if status not in (None, "held"):
+                events.request.fire(request_type="INBOX", name="webhook to settled order",
+                                    response_time=(time.monotonic() - started) * 1000,
+                                    response_length=0, exception=None, context={})
+                return status
+            gevent.sleep(0.2)
+        count("settle_timeout")
+        events.request.fire(request_type="INBOX", name="webhook to settled order",
+                            response_time=(time.monotonic() - started) * 1000,
+                            response_length=0, exception=TimeoutError("settle timeout"), context={})
+        return None
+
     def pay_full(self, order_id, result="success"):
-        """Thanh toán trọn gói: tạo giao dịch rồi mô phỏng cổng trả kết quả."""
+        """Thanh toán trọn gói: tạo giao dịch, mô phỏng cổng trả kết quả, chờ đơn được chốt.
+        Trả trạng thái đơn cuối cùng (`paid`, `failed`...) hoặc None."""
         token = self.start_payment(order_id)
         if token is None:
             return None
-        return self.gateway_pay(token, result)
+        started = time.monotonic()
+        if self.gateway_pay(token, result) != "accepted":
+            return None
+        return self.wait_settled(order_id, started)
 
     def cancel(self, order_id, name="/orders/{id} [DELETE]"):
         with self.client.delete(f"/orders/{order_id}", headers=self.headers, name=name, catch_response=True) as r:
@@ -504,7 +532,8 @@ class ContentionUser(BaseUser):
         gevent.sleep(float(os.getenv("SWEEP_WAIT_SECONDS", "6")))
         response = self.client.get(f"/orders/{order_id}", headers=self.headers, name="/orders/{id} [race result]")
         status = response.json().get("status") if response.status_code == 200 else None
-        verify((outcome, status) in {("paid", "paid"), ("refund_pending", "expired")}, "pay vs expire")
+        # Webhook chỉ ghi inbox; chỉ một bên thắng: paid (kèm vé) hoặc expired (tiền được hoàn).
+        verify(outcome == "accepted" and status in ("paid", "expired"), "pay vs expire")
         count("expiry_race_cases")
         if status == "paid":
             self.check_tickets(order_id, 1)
@@ -522,7 +551,8 @@ class ContentionUser(BaseUser):
 # --- S7 Webhook replay ------------------------------------------------------------
 
 class ReplayUser(BaseUser):
-    """Cùng một giao dịch, cổng gửi webhook 5 lần song song: 1 `paid` + 4 `duplicate`."""
+    """Cùng một giao dịch, cổng gửi webhook 5 lần song song: inbox nhận 1 (`accepted`) + 4
+    `duplicate`, rồi worker chốt đơn đúng một lần."""
     abstract = True
 
     @task
@@ -549,15 +579,17 @@ class ReplayUser(BaseUser):
                     return None
                 return response.json().get("result")
 
+        started = time.monotonic()
         jobs = [gevent.spawn(webhook) for _ in range(5)]
         gevent.joinall(jobs)
         outcomes = Counter(j.value for j in jobs)
         count("replay_cases")
-        if outcomes.get("paid") == 1 and outcomes.get("duplicate") == 4:
-            verify(True, "webhook x5 one paid four duplicate")
+        if (outcomes.get("accepted") == 1 and outcomes.get("duplicate") == 4
+                and self.wait_settled(order_id, started) == "paid"):
+            verify(True, "webhook x5 one accepted four duplicate")
             self.check_tickets(order_id, 1)
         else:
-            verify(False, "webhook x5 one paid four duplicate")
+            verify(False, "webhook x5 one accepted four duplicate")
             log.error("webhook x5 order %s: %s", order_id, dict(outcomes))
         park()
 

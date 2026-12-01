@@ -9,10 +9,14 @@ Nguyên tắc:
   khác, hoặc sai số tiền) thì KHÔNG xuất vé; ghi yêu cầu hoàn tiền vào outbox.
 - Khách hủy đơn đã thanh toán: đơn chuyển `paid → refunded`, vé về kho (không còn quét
   được) và lệnh hoàn tiền vào outbox, tất cả trong MỘT transaction.
-- Transactional Outbox (docs/adr-001-payment-inbox-outbox.md): không đường request nào
-  gọi cổng hoàn tiền. Lệnh hoàn được commit cùng thay đổi trạng thái đơn, rồi relay
-  (`relay_next`) gửi đi, thử lại có backoff; tiến trình chết giữa chừng thì lệnh vẫn còn.
-  Mã yêu cầu hoàn gửi cổng cố định theo giao dịch thu tiền, nên gửi lại không hoàn hai lần.
+- Inbox (docs/adr-001-payment-inbox-outbox.md): webhook / IPN / trang quay về chỉ kiểm chữ
+  ký và ghi nguyên văn sự kiện vào `payment_inbox` (khóa duy nhất), rồi trả lời cổng ngay.
+  Worker (`process_next_inbox`) chốt đơn sau đó, trong cùng transaction đánh dấu sự kiện
+  đã xử lý. Webhook trùng chỉ còn là một INSERT bị bỏ qua.
+- Transactional Outbox: không đường request nào gọi cổng hoàn tiền. Lệnh hoàn được commit
+  cùng thay đổi trạng thái đơn, rồi relay (`relay_next`) gửi đi, thử lại có backoff; tiến
+  trình chết giữa chừng thì lệnh vẫn còn. Mã yêu cầu hoàn gửi cổng cố định theo giao dịch
+  thu tiền, nên gửi lại không hoàn hai lần.
 """
 import json
 import logging
@@ -22,9 +26,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.services.errors import (
-    Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError, RefundWindowClosed,
-    UnsupportedPaymentProvider,
+    BusinessError, Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError,
+    RefundWindowClosed, UnsupportedPaymentProvider,
 )
+from app.services.infrastructure_errors import DatabaseUnavailable
 from app.services.order_data import OrderData
 from app.services.order_service import release_hold, release_sold
 from app.services.payment_gateway import PaymentEvent, PaymentGateway
@@ -32,8 +37,17 @@ from app.services.unit_of_work import UnitOfWork
 
 logger = logging.getLogger(__name__)
 
-# Backoff giữa các lần gửi lại một việc trong outbox không vượt quá chừng này.
+# Backoff giữa các lần thử lại một việc trong outbox / inbox không vượt quá chừng này.
 _MAX_RETRY_DELAY = timedelta(minutes=15)
+
+# Khóa sự kiện trong inbox: mỗi giao dịch có tối đa một sự kiện "thành công" và một "thất bại".
+_EVENT_SUCCEEDED = "payment:succeeded"
+_EVENT_FAILED = "payment:failed"
+
+
+def _backoff(base: timedelta, attempt: int) -> timedelta:
+    """Chờ trước lần thử thứ `attempt + 1`: base × 2^(attempt-1), tối đa _MAX_RETRY_DELAY."""
+    return min(base * 2 ** (attempt - 1), _MAX_RETRY_DELAY)
 
 
 def _utcnow() -> datetime:
@@ -70,7 +84,16 @@ class PaymentData:
 
 
 @dataclass(frozen=True)
+class WebhookReceipt:
+    """Trả lời cổng ngay khi nhận sự kiện: đã ghi vào inbox (accepted) hay đã có từ trước
+    (duplicate). Kết quả chốt đơn có sau, khi worker xử lý inbox."""
+    order_id: int
+    result: str  # accepted | duplicate
+
+
+@dataclass(frozen=True)
 class WebhookOutcome:
+    """Kết quả worker xử lý một sự kiện trong inbox."""
     order: OrderData
     result: str  # paid | failed | refund_pending | duplicate
     refund_amount: Decimal | None = None
@@ -84,10 +107,14 @@ class PaymentService:
                  on_outbox: Callable[[], None] | None = None,
                  outbox_max_attempts: int = 8,
                  outbox_lease_seconds: float = 60,
-                 outbox_retry_base_seconds: float = 5):
+                 outbox_retry_base_seconds: float = 5,
+                 on_inbox: Callable[[], None] | None = None,
+                 inbox_max_attempts: int = 5,
+                 inbox_retry_base_seconds: float = 2):
         """`gateway`: một cổng, hoặc nhiều cổng {tên: cổng} để khách chọn (cổng đầu là mặc định).
 
-        `on_outbox`: gọi sau khi commit việc mới vào outbox (đánh thức relay trong tiến trình).
+        `on_outbox` / `on_inbox`: gọi sau khi commit việc mới vào outbox / sự kiện mới vào
+        inbox (đánh thức relay / worker trong cùng tiến trình).
         `outbox_lease_seconds` phải lớn hơn thời gian chờ tối đa của một lời gọi cổng.
         """
         self.uow_factory = uow_factory
@@ -104,6 +131,9 @@ class PaymentService:
         self.outbox_max_attempts = outbox_max_attempts
         self.outbox_lease = timedelta(seconds=outbox_lease_seconds)
         self.outbox_retry_base = timedelta(seconds=outbox_retry_base_seconds)
+        self.on_inbox = on_inbox or (lambda: None)
+        self.inbox_max_attempts = inbox_max_attempts
+        self.inbox_retry_base = timedelta(seconds=inbox_retry_base_seconds)
 
     @property
     def providers(self) -> list[str]:
@@ -171,76 +201,163 @@ class PaymentService:
             uow.commit()
         return recorded
 
-    # --- Phản hồi từ cổng thanh toán ---------------------------------------
+    # --- Nhận phản hồi từ cổng thanh toán (Inbox) ---------------------------
 
-    def handle_webhook(self, headers: Mapping[str, str], body: bytes,
-                       provider: str | None = None) -> WebhookOutcome:
-        """Xử lý phản hồi của bên thứ ba: chốt đơn và xuất vé, hoặc hoàn kho."""
+    def receive_webhook(self, headers: Mapping[str, str], body: bytes,
+                        provider: str | None = None) -> WebhookReceipt:
+        """Nhận webhook / IPN: kiểm chữ ký, ghi vào inbox, trả lời ngay.
+
+        Ném InvalidWebhookSignature nếu sai chữ ký, NotFound nếu không có giao dịch đang chờ
+        tương ứng (không ghi gì vào inbox trong cả hai trường hợp).
+        """
         gateway = self.gateway_for(provider)
         event = gateway.parse_webhook(headers, body)  # ném lỗi nếu sai chữ ký
-        return self._settle(gateway, event)
+        return self._receive(gateway.name, event)
 
-    def _settle(self, gateway: PaymentGateway, event: PaymentEvent) -> WebhookOutcome:
-        outcome = self.execute(lambda: self._apply(event, gateway.name))
-        if outcome.result in ("paid", "refund_pending"):  # đã ghi việc mới vào outbox
-            self.on_outbox()
-        return outcome
-
-    def handle_return(self, query: str, provider: str | None = None) -> WebhookOutcome | None:
+    def receive_return(self, query: str, provider: str | None = None) -> WebhookReceipt | None:
         """Khách quay về từ cổng thật kèm kết quả đã ký (VNPay vnp_ReturnUrl).
 
-        Chốt đơn qua đúng đường của webhook. Cần cho sandbox chạy trên localhost, nơi IPN
-        không gọi tới được; khi IPN cũng tới, khoá duy nhất trên transactions biến lần sau
-        thành "duplicate". Cổng không hỗ trợ (giả lập) → None.
+        Ghi vào inbox đúng như IPN: cần cho sandbox chạy trên localhost, nơi IPN không gọi
+        tới được; khi IPN cũng tới, khóa duy nhất của inbox biến lần sau thành "duplicate".
+        Cổng không hỗ trợ (giả lập) → None.
         """
         gateway = self.gateway_for(provider)
         parse = getattr(gateway, "parse_return", None)
         if parse is None:
             return None
-        return self._settle(gateway, parse(query))  # parse ném InvalidWebhookSignature nếu sai chữ ký
+        return self._receive(gateway.name, parse(query))  # parse ném InvalidWebhookSignature nếu sai chữ ký
 
-    def _apply(self, event: PaymentEvent, provider: str) -> WebhookOutcome:
+    def _receive(self, provider: str, event: PaymentEvent) -> WebhookReceipt:
+        receipt = self.execute(lambda: self._record_inbox(provider, event))
+        if receipt.result == "accepted":
+            self.on_inbox()
+        return receipt
+
+    def _record_inbox(self, provider: str, event: PaymentEvent) -> WebhookReceipt:
         with self.uow_factory() as uow:
+            # Tra nhanh để trả lời "không có giao dịch" (VNPay chờ mã 01) thay vì nhận bừa.
             pending = uow.transactions.get_event(provider, event.payment_id, "payment", "pending")
             if pending is None:
                 raise NotFound(f"payment {event.payment_id}")
             order_id = pending.order_id
-
-            recorded = uow.transactions.record(
-                order_id=order_id, payment_id=event.payment_id, provider=provider,
-                type="payment", status="succeeded" if event.succeeded else "failed",
-                amount=event.amount, raw_log=event.raw,
+            event_id = uow.payment_inbox.add(
+                provider=provider, payment_id=event.payment_id,
+                event_key=_EVENT_SUCCEEDED if event.succeeded else _EVENT_FAILED,
+                order_id=order_id, amount=event.amount, raw=event.raw, now=self.clock(),
             )
-            if not recorded:  # webhook gửi lặp: đã xử lý ở lần trước
-                return WebhookOutcome(OrderData.from_order(uow.orders.get_by_id(order_id)), "duplicate")
-
-            refund_amount = None
-            if not event.succeeded:
-                result = "failed"
-                if uow.orders.mark_failed(order_id):
-                    release_hold(uow, uow.orders.get_by_id(order_id))
-            elif event.amount == pending.amount and uow.orders.mark_paid(order_id, self.clock()):
-                result = "paid"
-                order = uow.orders.get_by_id(order_id)
-                tickets = uow.tickets.sell(order_id, self.make_ticket_code)
-                if len(tickets) != order.quantity:
-                    raise RuntimeError(f"order {order_id}: expected {order.quantity} held tickets, "
-                                       f"found {len(tickets)}")
-                uow.payment_outbox.add(
-                    kind="tickets_issued", order_id=order_id, provider=provider,
-                    payment_id=event.payment_id, amount=event.amount,
-                    payload=json.dumps({"ticket_ids": [t.id for t in tickets]}), now=self.clock(),
-                )
-            else:
-                # Tiền đã về nhưng không chốt được đơn → không xuất vé, phải hoàn tiền.
-                result, refund_amount = "refund_pending", event.amount
-                self._request_refund(uow, order_id, event.payment_id, provider, event.amount,
-                                     "payment could not be applied to the order", event.raw)
-
-            outcome = WebhookOutcome(OrderData.from_order(uow.orders.get_by_id(order_id)),
-                                     result, refund_amount)
             uow.commit()
-        return outcome
+        return WebhookReceipt(order_id, "duplicate" if event_id is None else "accepted")
+
+    # --- Xử lý inbox (worker nền) --------------------------------------------
+
+    def process_next_inbox(self) -> bool:
+        """Xử lý MỘT sự kiện đến hạn trong inbox. Trả False khi không còn sự kiện đến hạn.
+
+        Nhận sự kiện (SKIP LOCKED), chốt đơn và đánh dấu `done` trong CÙNG một transaction.
+        Lỗi nghiệp vụ (vd. không còn giao dịch) → `failed` ngay; lỗi bất ngờ → thử lại có
+        backoff, quá `inbox_max_attempts` thì `failed`. DB không dùng được → ném
+        DatabaseUnavailable (worker nghỉ rồi thử lại), sự kiện vẫn `pending` vì đã rollback.
+        """
+        claimed: list[tuple[int, int]] = []  # (id, attempts) của lần thử gần nhất
+
+        def attempt() -> WebhookOutcome | None:
+            claimed.clear()
+            with self.uow_factory() as uow:
+                row = uow.payment_inbox.claim_next(self.clock())
+                if row is None:
+                    return None
+                event_id, attempts, received_at = row.id, row.attempts, row.received_at
+                claimed.append((event_id, attempts))
+                event = PaymentEvent(row.payment_id, row.event_key == _EVENT_SUCCEEDED,
+                                     row.amount, row.raw)
+                outcome = self._apply_in(uow, event, row.provider)
+                now = self.clock()
+                # False chỉ xảy ra khi worker khác đã xử lý xong sự kiện này (SQLite): bỏ phần của mình.
+                if uow.payment_inbox.mark_done(event_id, attempts, outcome.result, now):
+                    uow.commit()
+                    logger.info("payment_inbox_done id=%s order=%s result=%s inbox_latency=%.3fs",
+                                event_id, outcome.order.id, outcome.result,
+                                (now - received_at).total_seconds())
+            return outcome
+
+        try:
+            outcome = self.execute(attempt)
+        except DatabaseUnavailable:
+            raise
+        except Exception as exc:
+            if not claimed:
+                raise
+            event_id, attempts = claimed[0]
+            logger.warning("payment_inbox_error id=%s attempt=%s", event_id, attempts + 1, exc_info=True)
+            self.execute(lambda: self._record_inbox_failure(
+                event_id, attempts, f"{type(exc).__name__}: {exc}",
+                give_up=isinstance(exc, BusinessError) or attempts + 1 >= self.inbox_max_attempts))
+            return True
+        if outcome is None:
+            return False
+        if outcome.result in ("paid", "refund_pending"):  # đã ghi việc mới vào outbox
+            self.on_outbox()
+        return True
+
+    def drain_inbox(self) -> int:
+        """Xử lý hết các sự kiện đang đến hạn (test và công cụ vận hành dùng)."""
+        processed = 0
+        while self.process_next_inbox():
+            processed += 1
+        return processed
+
+    def _record_inbox_failure(self, event_id: int, attempts: int, error: str, give_up: bool) -> None:
+        with self.uow_factory() as uow:
+            now = self.clock()
+            if give_up:
+                recorded = uow.payment_inbox.mark_failed(event_id, attempts, error, now)
+                logger.error("payment_inbox_failed id=%s error=%s", event_id, error)
+            else:
+                recorded = uow.payment_inbox.mark_retry(
+                    event_id, attempts, error, now + _backoff(self.inbox_retry_base, attempts + 1))
+            if recorded:
+                uow.commit()
+
+    def _apply_in(self, uow: UnitOfWork, event: PaymentEvent, provider: str) -> WebhookOutcome:
+        """Chốt một sự kiện thanh toán trong transaction của người gọi (không commit)."""
+        pending = uow.transactions.get_event(provider, event.payment_id, "payment", "pending")
+        if pending is None:
+            raise NotFound(f"payment {event.payment_id}")
+        order_id = pending.order_id
+
+        recorded = uow.transactions.record(
+            order_id=order_id, payment_id=event.payment_id, provider=provider,
+            type="payment", status="succeeded" if event.succeeded else "failed",
+            amount=event.amount, raw_log=event.raw,
+        )
+        if not recorded:  # sự kiện này đã được chốt trước đó
+            return WebhookOutcome(OrderData.from_order(uow.orders.get_by_id(order_id)), "duplicate")
+
+        refund_amount = None
+        if not event.succeeded:
+            result = "failed"
+            if uow.orders.mark_failed(order_id):
+                release_hold(uow, uow.orders.get_by_id(order_id))
+        elif event.amount == pending.amount and uow.orders.mark_paid(order_id, self.clock()):
+            result = "paid"
+            order = uow.orders.get_by_id(order_id)
+            tickets = uow.tickets.sell(order_id, self.make_ticket_code)
+            if len(tickets) != order.quantity:
+                raise RuntimeError(f"order {order_id}: expected {order.quantity} held tickets, "
+                                   f"found {len(tickets)}")
+            uow.payment_outbox.add(
+                kind="tickets_issued", order_id=order_id, provider=provider,
+                payment_id=event.payment_id, amount=event.amount,
+                payload=json.dumps({"ticket_ids": [t.id for t in tickets]}), now=self.clock(),
+            )
+        else:
+            # Tiền đã về nhưng không chốt được đơn → không xuất vé, phải hoàn tiền.
+            result, refund_amount = "refund_pending", event.amount
+            self._request_refund(uow, order_id, event.payment_id, provider, event.amount,
+                                 "payment could not be applied to the order", event.raw)
+
+        return WebhookOutcome(OrderData.from_order(uow.orders.get_by_id(order_id)),
+                              result, refund_amount)
 
     def _request_refund(self, uow: UnitOfWork, order_id: int, payment_id: str, provider: str,
                         amount: Decimal, reason: str, payment_raw: str) -> None:
@@ -334,8 +451,8 @@ class PaymentService:
                 logger.error("outbox_dead id=%s kind=%s order=%s error=%s", message.id, message.kind,
                              message.order_id, error)
             else:
-                delay = min(self.outbox_retry_base * 2 ** (message.attempt - 1), _MAX_RETRY_DELAY)
-                outbox.mark_retry(message.id, message.attempt, error or "", now + delay)
+                outbox.mark_retry(message.id, message.attempt, error or "",
+                                  now + _backoff(self.outbox_retry_base, message.attempt))
                 finished, status = False, None
             # Sổ `transactions` chỉ nhận kết quả cuối của lệnh hoàn (thành công, hoặc bỏ cuộc).
             if finished and message.kind == "refund":

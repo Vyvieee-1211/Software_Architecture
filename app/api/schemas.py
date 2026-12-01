@@ -170,9 +170,9 @@ class PaymentResponse(BaseModel):
 
 
 class WebhookResponse(BaseModel):
-    result: str = Field(description="paid | failed | refund_pending | duplicate")
+    result: str = Field(description="accepted: đã ghi vào inbox, đơn được chốt ngay sau đó · "
+                                    "duplicate: sự kiện này đã nhận trước đó")
     order_id: int
-    order_status: str
 
 
 class MockPayRequest(BaseModel):

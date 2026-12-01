@@ -18,7 +18,7 @@ from app.integrations import build_payment_gateway
 from app.integrations.vnpay import VN_TZ, VNPayGateway
 from app.services.errors import InvalidWebhookSignature, PaymentGatewayError
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
-from tests.test_booking_flow import drain_outbox, hold, remaining, start_payment
+from tests.test_booking_flow import drain_inbox, drain_outbox, hold, remaining, start_payment
 
 SECRET = "VNPAYSECRET1234567890"
 TMN = "TMNTEST1"
@@ -161,9 +161,11 @@ def test_vnpay_flow_through_api(client, gateway, api_calls, monkeypatch):
     # IPN không rõ giao dịch → 01.
     assert client.get("/payments/webhook?" + ipn_query("o0-unknown", 100)).json()["RspCode"] == "01"
 
-    # IPN thành công → đơn paid, vé có QR; gửi lặp → 02.
+    # IPN thành công → ghi inbox, trả 00 ngay; worker chốt → đơn paid, vé có QR; gửi lặp → 02.
     query = ipn_query(payment["payment_id"], 100)
     assert client.get("/payments/webhook?" + query).json() == {"RspCode": "00", "Message": "Confirm Success"}
+    assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "held"
+    assert drain_inbox() == 1
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
     tickets = client.get(f"/orders/{order['id']}/tickets", headers=h).json()
     assert len(tickets) == 1 and tickets[0]["qr_code"]
@@ -205,12 +207,14 @@ def test_vnpay_return_url_settles_order_without_ipn(client, gateway, api_calls, 
 
     r = client.get("/payments/return?" + query, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith(f"/#/orders/{order['id']}")
+    assert drain_inbox() == 1
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
     (ticket,) = client.get(f"/orders/{order['id']}/tickets", headers=h).json()
 
     # IPN tới sau (hoặc khách tải lại trang quay về): trùng lặp, không xuất vé lần hai.
     assert client.get("/payments/webhook?" + query).json()["RspCode"] == "02"
     assert client.get("/payments/return?" + query, follow_redirects=False).status_code == 303
+    assert drain_inbox() == 0  # inbox chỉ có một dòng cho sự kiện này
 
     # Ảnh QR là file SVG độc lập (có xmlns) để thẻ <img> hiển thị được.
     qr = client.get(f"/orders/{order['id']}/tickets/{ticket['id']}/qr", headers=h)

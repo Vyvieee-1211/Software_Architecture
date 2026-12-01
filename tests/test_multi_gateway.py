@@ -15,7 +15,7 @@ from app.integrations.mock_payment import MockPaymentGateway
 from app.integrations.vnpay import VNPayGateway
 from tests import test_gateway_vnpay as vnpay_t
 from tests.test_api import auth_header, client, place_order  # noqa: F401  (fixture dùng chung)
-from tests.test_booking_flow import drain_outbox, hold, pay, remaining
+from tests.test_booking_flow import drain_inbox, drain_outbox, hold, pay, remaining
 
 
 @pytest.fixture
@@ -80,6 +80,7 @@ def test_customer_picks_gateway_and_each_settles_on_its_own(client, both, vnpay_
     r = client.get("/payments/return/vnpay?" + vnpay_t.ipn_query(vnpay_payment["payment_id"], 100),
                    follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith(f"/#/orders/{second['id']}")
+    drain_inbox()
     assert client.get(f"/orders/{second['id']}", headers=h).json()["status"] == "paid"
 
     # Hủy đơn trả bằng cổng giả lập: hoàn tiền đi tới cổng đó, không phải VNPay (mặc định).
@@ -103,6 +104,7 @@ def test_switching_gateway_creates_new_payment_and_late_double_payment_is_refund
     assert pay(client, via_mock).status_code == 200
     r = client.get("/payments/webhook?" + vnpay_t.ipn_query(via_vnpay["payment_id"], 100))
     assert r.json()["RspCode"] == "00"
+    drain_inbox()
     assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "paid"
     drain_outbox()
     (refund,) = vnpay_calls[0]

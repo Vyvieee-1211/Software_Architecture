@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app import config
 from app.config import ADMIN_EMAILS, JWT_EXPIRE_MINUTES, JWT_SECRET
 from app.api.rate_limit import RateLimiter
+from app.inbox_worker import wakeup as inbox_wakeup
 from app.integrations import build_payment_gateways
 from app.order_worker import wakeup as order_queue_wakeup
 from app.outbox_relay import wakeup as outbox_wakeup
@@ -127,7 +128,10 @@ def get_payment_service(
                           on_outbox=outbox_wakeup.set,
                           outbox_max_attempts=config.PAYMENT_OUTBOX_MAX_ATTEMPTS,
                           outbox_lease_seconds=config.PAYMENT_OUTBOX_LEASE_SECONDS,
-                          outbox_retry_base_seconds=config.PAYMENT_OUTBOX_RETRY_BASE_SECONDS)
+                          outbox_retry_base_seconds=config.PAYMENT_OUTBOX_RETRY_BASE_SECONDS,
+                          on_inbox=inbox_wakeup.set,
+                          inbox_max_attempts=config.PAYMENT_INBOX_MAX_ATTEMPTS,
+                          inbox_retry_base_seconds=config.PAYMENT_INBOX_RETRY_BASE_SECONDS)
 
 
 _bearer = HTTPBearer(auto_error=False)
