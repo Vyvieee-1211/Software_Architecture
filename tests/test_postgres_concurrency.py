@@ -14,7 +14,9 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.integrations.mock_payment import MockPaymentGateway
-from app.repositories.models import Base, Concert, Order, OrderRequest, Ticket, TicketType, User
+from app.repositories.models import (
+    Base, Concert, Order, OrderRequest, PaymentInbox, PaymentOutbox, Ticket, TicketType, Transaction, User,
+)
 from app.repositories.resilience import CircuitBreaker, DatabasePolicy
 from app.repositories.unit_of_work import SqlAlchemyUnitOfWork
 from app.services.errors import HoldLimitExceeded, InvalidState, SoldOut
@@ -145,8 +147,11 @@ def test_payment_and_expiry_race(sessions):
             db.commit()
         headers, body = gateway.build_webhook(payment.payment_id, Decimal("100"), True)
 
-        outcomes = run_parallel(2, lambda i: payments.handle_webhook(headers, body) if i == 0
-                                else orders.expire_holds())
+        def settle():
+            payments.receive_webhook(headers, body)
+            return payments.drain_inbox()
+
+        outcomes = run_parallel(2, lambda i: settle() if i == 0 else orders.expire_holds())
         assert all(kind == "ok" for kind, _ in outcomes), outcomes
 
         with sessions() as db:
@@ -193,38 +198,106 @@ def test_duplicate_webhooks_in_parallel_apply_once(sessions):
     payment = payments.start_payment(1, order.id)
     headers, body = gateway.build_webhook(payment.payment_id, Decimal("200"), True)
 
-    outcomes = run_parallel(8, lambda i: payments.handle_webhook(headers, body))
+    outcomes = run_parallel(8, lambda i: payments.receive_webhook(headers, body))
     results = sorted(o.result for kind, o in outcomes if kind == "ok")
     assert all(kind == "ok" for kind, _ in outcomes)
-    assert results == ["duplicate"] * 7 + ["paid"]
+    assert results == ["accepted"] + ["duplicate"] * 7  # inbox chỉ nhận một dòng
+    assert payments.drain_inbox() == 1
     with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(PaymentInbox)) == 1
         assert db.scalar(select(func.count()).select_from(Ticket).where(Ticket.status == "sold")) == 2
 
 
+def test_competing_inbox_workers_apply_each_event_once(sessions):
+    """Tám worker inbox song song trên 10 sự kiện: mỗi sự kiện chốt đúng một lần, kho đúng."""
+    gateway = MockPaymentGateway("secret", "http://test")
+    orders = make_order_service(sessions)
+    payments = PaymentService(lambda: SqlAlchemyUnitOfWork(sessions), gateway,
+                              TicketCodes("qr").issue, execute=policy().run)
+    for user_id in range(1, 11):
+        order = orders.create_order(user_id=user_id, ticket_type_id=1, quantity=1)
+        payment = payments.start_payment(user_id, order.id)
+        headers, body = gateway.build_webhook(payment.payment_id, Decimal("100"), True)
+        assert payments.receive_webhook(headers, body).result == "accepted"
+
+    outcomes = run_parallel(8, lambda i: payments.drain_inbox())
+    assert all(kind == "ok" for kind, _ in outcomes), outcomes
+    assert sum(count for _, count in outcomes) == 10
+    with sessions() as db:
+        by_result = db.execute(select(PaymentInbox.status, PaymentInbox.result, func.count())
+                               .group_by(PaymentInbox.status, PaymentInbox.result)).all()
+        assert [tuple(row) for row in by_result] == [("done", "paid", 10)]
+        assert db.scalar(select(func.count()).select_from(Order).where(Order.status == "paid")) == 10
+        assert db.scalar(select(func.count()).select_from(Ticket).where(Ticket.status == "sold")) == 10
+    remaining, active, total, _ = inventory(sessions)
+    assert remaining + active == total
+
+
 def test_duplicate_refund_in_parallel_refunds_once(sessions):
-    """10 request hủy đơn đã thanh toán cùng lúc: một request hoàn kho và gọi cổng, còn lại InvalidState."""
+    """10 request hủy đơn đã thanh toán cùng lúc: một request hoàn kho và ghi lệnh hoàn vào
+    outbox, còn lại InvalidState; relay gửi cổng đúng một lần."""
     gateway = MockPaymentGateway("secret", "http://test")
     refund_calls = []
     original_refund = gateway.refund
-    gateway.refund = lambda *args: (refund_calls.append(args), original_refund(*args))[1]
+    gateway.refund = lambda *args, **kw: (refund_calls.append(args), original_refund(*args, **kw))[1]
     orders = make_order_service(sessions)
     payments = PaymentService(lambda: SqlAlchemyUnitOfWork(sessions), gateway,
                               TicketCodes("qr").issue, execute=policy().run, refund_cutoff_hours=1)
     order = orders.create_order(user_id=1, ticket_type_id=1, quantity=3)
     payment = payments.start_payment(1, order.id)
     headers, body = gateway.build_webhook(payment.payment_id, Decimal("300"), True)
-    assert payments.handle_webhook(headers, body).result == "paid"
+    assert payments.receive_webhook(headers, body).result == "accepted"
+    assert payments.drain_inbox() == 1
 
     outcomes = run_parallel(10, lambda i: payments.refund_order(user_id=1, order_id=order.id))
 
     assert sum(1 for kind, _ in outcomes if kind == "ok") == 1, [repr(e) for kind, e in outcomes if kind == "err"]
     assert all(isinstance(e, InvalidState) for kind, e in outcomes if kind == "err"), outcomes
+    assert refund_calls == []  # request không gọi cổng
+    assert payments.drain_outbox() == 2  # sự kiện xuất vé + lệnh hoàn
     assert len(refund_calls) == 1
     remaining, active, total, by_status = inventory(sessions)
     assert remaining == 20 and active == 0 and by_status == {"available": 20}
     with sessions() as db:
         assert db.get(Order, order.id).status == "refunded"
         assert db.scalar(select(func.count()).select_from(Ticket).where(Ticket.qr_code.is_not(None))) == 0
+
+
+def test_competing_relays_send_each_refund_once(sessions):
+    """Nhiều relay song song trên cùng outbox: mỗi lệnh hoàn tới cổng đúng một lần."""
+    gateway = MockPaymentGateway("secret", "http://test")
+    refund_calls = []
+    lock = threading.Lock()
+    original_refund = gateway.refund
+
+    def recording_refund(*args, **kw):
+        with lock:
+            refund_calls.append(args[0])
+        return original_refund(*args, **kw)
+
+    gateway.refund = recording_refund
+    orders = make_order_service(sessions)
+    payments = PaymentService(lambda: SqlAlchemyUnitOfWork(sessions), gateway,
+                              TicketCodes("qr").issue, execute=policy().run, refund_cutoff_hours=1)
+    paid = []
+    for user_id in range(1, 11):
+        order = orders.create_order(user_id=user_id, ticket_type_id=1, quantity=1)
+        payment = payments.start_payment(user_id, order.id)
+        headers, body = gateway.build_webhook(payment.payment_id, Decimal("100"), True)
+        assert payments.receive_webhook(headers, body).result == "accepted"
+        paid.append((user_id, order.id, payment.payment_id))
+    assert payments.drain_inbox() == 10
+    for user_id, order_id, _ in paid:
+        payments.refund_order(user_id, order_id)
+
+    run_parallel(8, lambda i: payments.drain_outbox())
+
+    assert sorted(refund_calls) == sorted(payment_id for _, _, payment_id in paid)
+    with sessions() as db:
+        assert dict(db.execute(select(PaymentOutbox.status, func.count())
+                               .group_by(PaymentOutbox.status)).all()) == {"sent": 20}
+        assert db.scalar(select(func.count()).select_from(Transaction)
+                         .where(Transaction.type == "refund", Transaction.status == "succeeded")) == 10
 
 
 def test_idempotent_hold_reserves_stock_and_replays(sessions):
