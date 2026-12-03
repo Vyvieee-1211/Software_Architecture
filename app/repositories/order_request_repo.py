@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.repositories.models import OrderRequest
 
+# Kênh LISTEN/NOTIFY báo có yêu cầu mới (xem queue_listener.py).
+QUEUE_CHANNEL = "order_requests"
 _UPSERT_INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
 _DETAIL_MAX = 255
 
@@ -50,7 +52,20 @@ class OrderRequestRepository:
                                                 .returning(OrderRequest.id))
             except IntegrityError:
                 request_id = None
-        return None if request_id is None else self.db.get(OrderRequest, request_id)
+        if request_id is None:
+            return None
+        self._notify()
+        return self.db.get(OrderRequest, request_id)
+
+    def _notify(self) -> None:
+        """Publish–Subscribe qua PostgreSQL: báo worker ở MỌI tiến trình có việc mới.
+
+        NOTIFY trong transaction chỉ được gửi khi transaction COMMIT (rollback thì không
+        gửi), nên worker không bao giờ bị đánh thức vì một yêu cầu chưa tồn tại.
+        SQLite không có cơ chế này: worker dựa vào tín hiệu trong tiến trình và hỏi định kỳ.
+        """
+        if self.db.get_bind().dialect.name == "postgresql":
+            self.db.execute(select(func.pg_notify(QUEUE_CHANNEL, "")))
 
     def get_by_id(self, request_id: int) -> OrderRequest | None:
         return self.db.get(OrderRequest, request_id)
@@ -58,6 +73,31 @@ class OrderRequestRepository:
     def get_by_key(self, user_id: int, idempotency_key: str) -> OrderRequest | None:
         return self.db.scalar(select(OrderRequest).where(
             OrderRequest.user_id == user_id, OrderRequest.idempotency_key == idempotency_key))
+
+    def claim_batch(self, limit: int) -> list[OrderRequest]:
+        """Lấy yêu cầu chờ lâu nhất cùng tối đa `limit - 1` yêu cầu chờ khác CÙNG hạng vé,
+        khoá tất cả đến hết transaction (SKIP LOCKED).
+
+        Gom theo hạng vé vì các yêu cầu cùng hạng vé tranh cùng một dòng `ticket_types`:
+        xử lý chúng tuần tự trong một transaction thì dòng đó chỉ đổi chủ một lần cho cả
+        lô; các worker khác (SKIP LOCKED) lấy lô của hạng vé khác và chạy song song thay
+        vì xếp hàng chờ cùng một khoá. Trong mỗi hạng vé vẫn giữ thứ tự đến trước.
+        """
+        first = self.claim_next()
+        if first is None:
+            return []
+        if limit <= 1:
+            return [first]
+        rest = self.db.scalars(
+            select(OrderRequest)
+            .where(OrderRequest.status == "pending",
+                   OrderRequest.ticket_type_id == first.ticket_type_id,
+                   OrderRequest.id != first.id)
+            .order_by(OrderRequest.id)
+            .limit(limit - 1)
+            .with_for_update(skip_locked=True)
+        ).all()
+        return [first, *rest]
 
     def claim_next(self) -> OrderRequest | None:
         """Lấy yêu cầu chờ lâu nhất và khóa nó đến hết transaction (Competing Consumers).

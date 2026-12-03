@@ -28,12 +28,14 @@ from decimal import Decimal
 from app.services.domain_events import DomainEvent, DomainEvents
 from app.services.errors import (
     BusinessError, Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError,
-    RefundWindowClosed, UnsupportedPaymentProvider,
+    UnsupportedPaymentProvider,
 )
 from app.services.infrastructure_errors import DatabaseUnavailable
+from app.services.inventory import release_hold
 from app.services.order_data import OrderData
-from app.services.order_service import release_hold, release_sold
+from app.services.order_states import PAID, CancelContext
 from app.services.payment_gateway import PaymentEvent, PaymentGateway
+from app.services.single_flight import SingleFlight
 from app.services.unit_of_work import UnitOfWork
 
 logger = logging.getLogger(__name__)
@@ -112,13 +114,15 @@ class PaymentService:
                  on_inbox: Callable[[], None] | None = None,
                  inbox_max_attempts: int = 5,
                  inbox_retry_base_seconds: float = 2,
-                 events: DomainEvents | None = None):
+                 events: DomainEvents | None = None,
+                 flights: SingleFlight | None = None):
         """`gateway`: một cổng, hoặc nhiều cổng {tên: cổng} để khách chọn (cổng đầu là mặc định).
 
         `on_outbox` / `on_inbox`: gọi sau khi commit việc mới vào outbox / sự kiện mới vào
         inbox (đánh thức relay / worker trong cùng tiến trình).
         `outbox_lease_seconds` phải lớn hơn thời gian chờ tối đa của một lời gọi cổng.
         `events`: nơi phát sự kiện nghiệp vụ (OrderPaid, TicketsIssued) sau khi đã commit.
+        `flights`: bộ gộp request trùng dùng chung cả tiến trình (xem single_flight.py).
         """
         self.uow_factory = uow_factory
         self.gateways = dict(gateway) if isinstance(gateway, Mapping) else {gateway.name: gateway}
@@ -138,6 +142,8 @@ class PaymentService:
         self.on_inbox = on_inbox or (lambda: None)
         self.inbox_max_attempts = inbox_max_attempts
         self.inbox_retry_base = timedelta(seconds=inbox_retry_base_seconds)
+        # Dùng chung một SingleFlight cho cả tiến trình thì mới gộp được request trùng.
+        self.flights = flights or SingleFlight()
 
     @property
     def providers(self) -> list[str]:
@@ -157,11 +163,18 @@ class PaymentService:
     def start_payment(self, user_id: int, order_id: int, provider: str | None = None) -> PaymentData:
         """Tạo giao dịch ở cổng `provider` (mặc định: cổng đầu tiên) cho đơn đang giữ chỗ.
 
-        Gọi lại nhiều lần với cùng cổng (bấm "Thanh toán" hai lần) trả về cùng giao dịch đang
-        chờ. Đổi sang cổng khác thì tạo giao dịch mới; nếu khách lỡ trả ở cả hai cổng, giao
-        dịch tới sau không chốt được đơn nên tự động được hoàn tiền (xem `_apply`).
+        Gọi lại SAU KHI lần trước xong với cùng cổng trả về cùng giao dịch đang chờ (đọc từ
+        DB). Gọi TRONG LÚC lần trước còn chạy (bấm "Thanh toán" hai lần) được gộp bằng
+        single-flight: không có nó, cả hai cùng thấy "chưa có giao dịch" và tạo hai giao dịch
+        ở cổng. Đổi sang cổng khác thì tạo giao dịch mới; nếu khách lỡ trả ở cả hai cổng, giao
+        dịch tới sau không chốt được đơn nên tự động được hoàn tiền (xem `_apply_in`).
         """
         gateway = self.gateway_for(provider)
+        payment, _shared = self.flights.do(("pay", user_id, order_id, gateway.name),
+                                           lambda: self._start_payment(user_id, order_id, gateway))
+        return payment
+
+    def _start_payment(self, user_id: int, order_id: int, gateway: PaymentGateway) -> PaymentData:
         order, pending = self.execute(lambda: self._payable_order(user_id, order_id, gateway.name))
         if pending is not None:
             return pending
@@ -501,23 +514,12 @@ class PaymentService:
                 raise Forbidden("not your order")
             if order.status != "paid":
                 raise InvalidState(f"order already {order.status}")
-
-            concert = uow.concerts.get_by_id(uow.ticket_types.get_by_id(order.ticket_type_id).concert_id)
-            if self.clock() + self.refund_cutoff > concert.start_time:
-                raise RefundWindowClosed(
-                    f"refunds close {self.refund_cutoff.total_seconds() / 3600:g} hours before "
-                    f"the concert starts at {concert.start_time.isoformat()}"
-                )
-
-            payment = uow.transactions.succeeded_payment(order_id)
-            if payment is None:  # đơn paid luôn có giao dịch thu tiền; thiếu là dữ liệu hỏng
-                raise InvalidState("order has no settled payment to refund")
-            # Trạng thái đã đọc có thể cũ; DB quyết định request nào được hoàn kho.
-            if not uow.orders.mark_refunded(order_id, user_id):
-                raise InvalidState("order is no longer paid")
-            release_sold(uow, order)
-            self._request_refund(uow, order_id, payment.payment_id, payment.provider,
-                                 order.total_amount, "cancelled by customer", payment.raw_log)
-            result = OrderData.from_order(order)
+            # Logic huỷ đơn đã thanh toán nằm ở PaidState (State pattern): kiểm hạn hoàn tiền,
+            # `paid → refunded`, thu hồi vé, ghi `refund/pending` và lệnh hoàn vào outbox.
+            cancellation = PAID.cancel(self.cancel_context(user_id), uow, order)
             uow.commit()
-        return result
+        return cancellation.order
+
+    def cancel_context(self, user_id: int) -> CancelContext:
+        """Ngữ cảnh cho các lớp trạng thái đơn: giờ hiện tại, hạn hoàn tiền và cách ghi lệnh hoàn."""
+        return CancelContext(user_id, self.clock(), self.refund_cutoff, self._request_refund)

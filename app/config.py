@@ -85,10 +85,14 @@ MAX_HELD_TICKETS_PER_USER = _number("MAX_HELD_TICKETS_PER_USER", 10, int, 1)
 # Chu kỳ quét đơn giữ chỗ quá hạn; 0 = tắt (vd. khi chạy test hoặc có worker riêng).
 HOLD_SWEEP_INTERVAL_SECONDS = _number("HOLD_SWEEP_INTERVAL_SECONDS", 5, float, 0)
 # --- Hàng đợi yêu cầu đặt vé (Asynchronous Request-Reply + Queue-Based Load Leveling) ---
-# Số luồng worker xử lý hàng đợi trong mỗi tiến trình API; 0 = không chạy (test tự gọi drain()).
+# Số luồng worker xử lý hàng đợi trong mỗi tiến trình API; 0 = không chạy (test tự gọi
+# drain(), hoặc worker chạy thành tiến trình riêng: `python -m app.order_worker`).
 ORDER_WORKERS = _number("ORDER_WORKERS", 2, int, 0)
 # Worker ngủ tối đa chừng này giây khi hàng đợi rỗng (yêu cầu mới trong cùng tiến trình đánh thức ngay).
 ORDER_WORKER_POLL_SECONDS = _number("ORDER_WORKER_POLL_SECONDS", 0.5, float, 0.01)
+# Số yêu cầu CÙNG hạng vé một worker lấy và xử lý trong một transaction (mỗi yêu cầu một
+# SAVEPOINT). 1 = xử lý từng yêu cầu như trước.
+ORDER_WORKER_BATCH_SIZE = _number("ORDER_WORKER_BATCH_SIZE", 10, int, 1)
 # Một yêu cầu làm worker lỗi bất ngờ chừng này lần thì bị đánh dấu failed (poison message).
 ORDER_REQUEST_MAX_ATTEMPTS = _number("ORDER_REQUEST_MAX_ATTEMPTS", 3, int, 1)
 # --- Inbox của thanh toán (webhook / IPN / trang quay về chỉ ghi sự kiện, worker chốt đơn) ---

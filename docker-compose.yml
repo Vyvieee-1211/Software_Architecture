@@ -1,6 +1,8 @@
 services:
   db:
-    image: postgres:17-alpine
+    # Bản Debian thay vì -alpine: layer Alpine trong cache Docker trên máy dev từng bị hỏng
+    # (exec format error / lỗi libldap) sau sự cố ổ đầy; bản Debian chạy ổn định.
+    image: postgres:17
     environment:
       POSTGRES_USER: concert
       POSTGRES_PASSWORD: concert
@@ -28,8 +30,25 @@ services:
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       TICKET_QR_SECRET: change-me-ticket-qr-secret
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      # Worker hàng đợi chạy ở service `worker` bên dưới, không chạy trong tiến trình API.
+      ORDER_WORKERS: "0"
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Competing Consumers tách tiến trình: scale bằng `docker compose up --scale worker=3`.
+  # Được đánh thức qua PostgreSQL LISTEN/NOTIFY khi API xếp yêu cầu mới.
+  worker:
+    build: .
+    command: ["python", "-m", "app.order_worker", "--threads", "2"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://concert:concert@db:5432/concert
+      PAYMENT_PROVIDER: mock
+      PAYMENT_WEBHOOK_SECRET: change-me-payment-webhook-secret
+      TICKET_QR_SECRET: change-me-ticket-qr-secret
+      ORDER_WORKER_BATCH_SIZE: "10"
     depends_on:
       db:
         condition: service_healthy

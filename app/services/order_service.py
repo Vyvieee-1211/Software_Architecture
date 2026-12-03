@@ -23,32 +23,14 @@ from app.services.errors import (
     SaleNotOpen,
     SoldOut,
 )
+from app.services.inventory import release_hold, release_sold  # noqa: F401  (giữ đường import cũ)
 from app.services.order_data import OrderData, TicketData
+from app.services.order_states import HELD, CancelContext
 from app.services.unit_of_work import UnitOfWork
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def release_hold(uow: UnitOfWork, order) -> None:
-    """Hoàn kho cho một đơn VỪA rời trạng thái `held` trong chính transaction này.
-
-    Chỉ gọi sau khi câu UPDATE chuyển trạng thái có điều kiện đã đổi đúng một dòng;
-    đó là điều bảo đảm mỗi đơn chỉ được hoàn kho một lần.
-    """
-    _return_stock(uow, order, "held")
-
-
-def release_sold(uow: UnitOfWork, order) -> None:
-    """Hoàn kho cho một đơn VỪA rời trạng thái `paid` (hoàn tiền): vé đã bán quay về
-    kho và mã QR bị thu hồi. Cùng điều kiện gọi như `release_hold`."""
-    _return_stock(uow, order, "sold")
-
-
-def _return_stock(uow: UnitOfWork, order, ticket_status: str) -> None:
-    uow.tickets.release(order.id, ticket_status)
-    uow.ticket_types.release(order.ticket_type_id, order.quantity)
 
 
 def check_sale_window(concert, now: datetime) -> None:
@@ -182,13 +164,8 @@ class OrderService:
             order = self._owned_order(uow, user_id, order_id)
             if order.status != "held":
                 raise InvalidState(f"order already {order.status}")
-
-            # Trạng thái đã đọc có thể cũ; DB quyết định request nào được hoàn kho.
-            if not uow.orders.cancel_hold(order_id, user_id):
-                raise InvalidState("order is no longer held")
-
-            release_hold(uow, order)
-            result = OrderData.from_order(order)
+            # Logic huỷ nằm ở HeldState (State pattern); CancellationService dùng chung.
+            result = HELD.cancel(CancelContext(user_id, self.clock()), uow, order).order
             uow.commit()
         return result
 

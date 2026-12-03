@@ -24,6 +24,7 @@ from app.services.errors import BusinessError, Forbidden, IdempotencyKeyReused, 
 from app.services.infrastructure_errors import DatabaseUnavailable
 from app.services.order_data import OrderData
 from app.services.order_service import OrderService, check_sale_window
+from app.services.single_flight import SingleFlight
 from app.services.unit_of_work import OrderRequestRecord, UnitOfWork
 
 logger = logging.getLogger(__name__)
@@ -62,19 +63,29 @@ def order_key(request_id: int) -> str:
     return f"request:{request_id}"
 
 
+class _AlreadyHandled(Exception):
+    """Yêu cầu đã được worker khác xử lý xong: huỷ phần việc của mình về savepoint."""
+
+
 class OrderRequestService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork], orders: OrderService,
-                 clock=_utcnow, execute=None, *, max_attempts: int = 3,
-                 on_submitted: Callable[[], None] | None = None, waiting_room=None):
+                 clock=_utcnow, execute=None, *, max_attempts: int = 3, batch_size: int = 1,
+                 on_submitted: Callable[[], None] | None = None, waiting_room=None,
+                 flights: SingleFlight | None = None):
         self.uow_factory = uow_factory
         self.orders = orders
         self.clock = clock
         self.execute = execute or (lambda operation: operation())
         self.max_attempts = max_attempts
-        # Báo worker trong cùng tiến trình có việc mới (không bắt buộc: worker vẫn tự hỏi định kỳ).
+        # Số yêu cầu CÙNG hạng vé một worker lấy và xử lý trong một transaction.
+        self.batch_size = max(1, batch_size)
+        # Báo worker trong cùng tiến trình có việc mới (không bắt buộc: worker ở tiến trình
+        # khác được đánh thức qua PostgreSQL NOTIFY, và mọi worker vẫn tự hỏi định kỳ).
         self.on_submitted = on_submitted
         # WaitingRoomService (nếu có): trong đợt mở bán, yêu cầu phải kèm pass hợp lệ.
         self.waiting_room = waiting_room
+        # Dùng chung một SingleFlight cho cả tiến trình thì mới gộp được request trùng.
+        self.flights = flights or SingleFlight()
 
     # --- Phía client: gửi yêu cầu, hỏi trạng thái ----------------------------
 
@@ -93,8 +104,19 @@ class OrderRequestService:
         if quantity > self.orders.max_per_order:
             raise ValueError(f"quantity must not exceed {self.orders.max_per_order} per order")
 
-        result = self.execute(lambda: self._submit(user_id, ticket_type_id, quantity, idempotency_key,
-                                                   waiting_room_pass))
+        def run():
+            return self.execute(lambda: self._submit(user_id, ticket_type_id, quantity, idempotency_key,
+                                                     waiting_room_pass))
+
+        if idempotency_key is None:
+            result = run()
+        else:
+            # Gửi trùng cùng khoá trong lúc lần đầu còn chạy: chờ chung một kết quả thay vì
+            # cùng tranh unique index. Payload (và pass waiting room) nằm trong khoá gộp, nên
+            # payload khác vẫn xuống DB và nhận IdempotencyKeyReused như cũ.
+            (request, created), shared = self.flights.do(
+                ("submit", user_id, idempotency_key, ticket_type_id, quantity, waiting_room_pass), run)
+            result = (request, created and not shared)  # luồng chờ chung = một lần "gửi lại"
         if result[1] and self.on_submitted is not None:
             self.on_submitted()
         return result
@@ -152,53 +174,80 @@ class OrderRequestService:
 
     # --- Phía worker: xử lý hàng đợi ------------------------------------------
 
-    def process_next(self) -> bool:
-        """Xử lý MỘT yêu cầu chờ lâu nhất. Trả False khi hàng đợi rỗng.
+    def process_next(self) -> int:
+        """Xử lý MỘT LÔ yêu cầu (tối đa `batch_size`, cùng hạng vé). Trả về số yêu cầu đã
+        xử lý xong; 0 khi hàng đợi rỗng.
 
-        Ném DatabaseUnavailable khi DB không dùng được (worker tự nghỉ rồi thử lại);
-        yêu cầu khi đó vẫn `pending` vì transaction đã rollback.
+        Cả lô nằm trong một transaction: dòng tồn kho nóng chỉ bị khoá/nhả và commit một
+        lần cho cả lô thay vì một lần mỗi yêu cầu. Mỗi yêu cầu chạy trong SAVEPOINT riêng:
+        lỗi nghiệp vụ (hết vé, vượt giới hạn giữ…) chỉ huỷ phần việc của yêu cầu đó, rồi
+        ghi `failed` ngay trong transaction của lô; các yêu cầu khác vẫn được giữ chỗ.
+
+        Lỗi bất ngờ (bug) → cả lô rollback, chỉ yêu cầu gây lỗi bị tính một lần hỏng
+        (poison message); các yêu cầu khác vẫn `pending` và được lấy lại ở lượt sau.
+        Ném DatabaseUnavailable khi DB không dùng được (worker tự nghỉ rồi thử lại).
         """
-        claimed: list[int] = []  # id yêu cầu của lần thử gần nhất, để ghi lỗi sau rollback
+        current: list[int] = []  # id yêu cầu đang xử lý, để ghi lỗi sau khi rollback
+        held: list[OrderData] = []  # đơn vừa tạo trong lô, phát OrderHeld sau khi commit
 
-        def attempt() -> bool:
-            claimed.clear()
+        def attempt() -> int:
+            current.clear()
+            held.clear()  # `execute` có thể chạy lại cả lô từ đầu
             with self.uow_factory() as uow:
-                request = uow.order_requests.claim_next()
-                if request is None:
-                    return False
-                claimed.append(request.id)
+                batch = uow.order_requests.claim_batch(self.batch_size)
+                if not batch:
+                    return 0
+                # Khoá TRƯỚC mọi user của lô theo id tăng dần. place_in khoá user của từng
+                # yêu cầu; nếu để khoá theo thứ tự đến, lô A (user1 → user2) và lô B
+                # (user2 → user1) chạy song song sẽ deadlock. Cùng một thứ tự khoá cho mọi
+                # lô (user tăng dần → dòng tồn kho) thì không còn vòng chờ. place_in khoá
+                # lại sau đó là thao tác không tốn gì vì transaction đã giữ khoá.
+                for user_id in sorted({request.user_id for request in batch}):
+                    uow.users.lock(user_id)
+                for request in batch:
+                    current[:] = [request.id]
+                    order = self._process_one(uow, request)
+                    if order is not None:
+                        held.append(order)
+                current.clear()
+                uow.commit()
+            return len(batch)
+
+        try:
+            handled = self.execute(attempt)
+        except DatabaseUnavailable:
+            raise
+        except Exception as exc:
+            if not current:
+                raise
+            logger.exception("order_request_failed id=%s", current[0])
+            self.execute(lambda: self._record_crash(current[0], f"{type(exc).__name__}: {exc}"))
+            return 1
+        # Phát SAU commit: người nghe không bao giờ thấy đơn của một lô đã rollback.
+        for order in held:
+            self.orders.publish_held(order)
+        return handled
+
+    def _process_one(self, uow: UnitOfWork, request) -> OrderData | None:
+        """Xử lý một yêu cầu của lô trong SAVEPOINT riêng. Trả về đơn VỪA tạo, hoặc None
+        (yêu cầu thất bại, đơn đã có từ trước, hoặc worker khác đã xử lý xong)."""
+        try:
+            with uow.savepoint():
                 order, created = self.orders.place_in(uow, request.user_id, request.ticket_type_id,
                                                        request.quantity, order_key(request.id))
                 # Đánh dấu xong cùng transaction với tạo đơn: commit cả hai hoặc không gì cả.
-                # False chỉ xảy ra khi worker khác đã xong yêu cầu này trước (SQLite).
-                completed = uow.order_requests.complete(request.id, order.id, self.clock())
-                if completed:
-                    uow.commit()
-            if completed and created:
-                self.orders.publish_held(order)
-            return True
-
-        try:
-            return self.execute(attempt)
-        except DatabaseUnavailable:
-            raise
+                # False chỉ xảy ra khi worker khác đã xong yêu cầu này trước (SQLite): huỷ
+                # phần việc của mình về savepoint, không để lại đơn mồ côi.
+                if not uow.order_requests.complete(request.id, order.id, self.clock()):
+                    raise _AlreadyHandled()
+        except _AlreadyHandled:
+            return None
         except BusinessError as exc:
-            # Kết quả nghiệp vụ chắc chắn (hết vé, vượt giới hạn giữ…): transaction tạo đơn
-            # đã rollback, ghi thất bại bằng một transaction riêng.
-            self.execute(lambda: self._fail(claimed[0], type(exc).__name__, str(exc)))
-            return True
-        except Exception as exc:
-            if not claimed:
-                raise
-            logger.exception("order_request_failed id=%s", claimed[0])
-            self.execute(lambda: self._record_crash(claimed[0], f"{type(exc).__name__}: {exc}"))
-            return True
-
-    def _fail(self, request_id, error, detail):
-        with self.uow_factory() as uow:
-            # Có điều kiện `status = 'pending'`: nếu worker khác đã xử lý xong thì giữ kết quả đó.
-            if uow.order_requests.fail(request_id, error, detail, self.clock()):
-                uow.commit()
+            # Kết quả nghiệp vụ chắc chắn: savepoint đã huỷ phần việc dở của yêu cầu này.
+            # Có điều kiện `status = 'pending'`: worker khác đã xong thì giữ kết quả đó.
+            uow.order_requests.fail(request.id, type(exc).__name__, str(exc), self.clock())
+            return None
+        return order if created else None
 
     def _record_crash(self, request_id, detail):
         with self.uow_factory() as uow:
@@ -208,6 +257,9 @@ class OrderRequestService:
     def drain(self, limit: int = 10_000) -> int:
         """Xử lý đến khi hàng đợi rỗng (hoặc đủ `limit` yêu cầu). Trả về số yêu cầu đã xử lý."""
         processed = 0
-        while processed < limit and self.process_next():
-            processed += 1
+        while processed < limit:
+            handled = self.process_next()
+            if not handled:
+                break
+            processed += handled
         return processed

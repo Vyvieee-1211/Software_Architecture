@@ -46,5 +46,10 @@ class SqlAlchemyUnitOfWork:
     def commit(self):
         self.session.commit()
 
+    def savepoint(self):
+        """SAVEPOINT trong transaction hiện tại. Dùng với `with`: khối ném lỗi thì chỉ
+        phần việc trong khối bị huỷ (ROLLBACK TO SAVEPOINT) rồi lỗi được ném tiếp."""
+        return self.session.begin_nested()
+
     def rollback(self):
         self.session.rollback()
