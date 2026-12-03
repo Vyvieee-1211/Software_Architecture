@@ -21,12 +21,14 @@ from app.repositories.resilience import database_policy
 from app.repositories.ticket_type_repo import TicketTypeRepository
 from app.repositories.user_repo import UserRepository
 from app.services.auth_service import AuthService
+from app.services.cancellation_service import CancellationService
 from app.services.concert_service import ConcertService
 from app.services.errors import InvalidToken
 from app.services.order_request_service import OrderRequestService
 from app.services.order_service import OrderService
 from app.services.payment_gateway import PaymentGateway
 from app.services.payment_service import PaymentService
+from app.services.single_flight import SingleFlight
 from app.services.ticket_codes import TicketCodes
 
 
@@ -65,11 +67,18 @@ def get_order_service() -> OrderService:
     )
 
 
+# Service được tạo mới mỗi request, nên bộ gộp request trùng phải sống ở mức tiến trình
+# và được tiêm vào; mỗi thao tác dùng tiền tố khoá riêng ("submit", "pay", "cancel").
+request_flights = SingleFlight()
+
+
 def get_order_request_service() -> OrderRequestService:
     return OrderRequestService(
         _uow, get_order_service(), execute=database_policy.run,
         max_attempts=config.ORDER_REQUEST_MAX_ATTEMPTS,
+        batch_size=config.ORDER_WORKER_BATCH_SIZE,
         on_submitted=order_queue_wakeup.set,
+        flights=request_flights,
     )
 
 
@@ -84,7 +93,13 @@ def get_payment_gateway() -> PaymentGateway:
 
 def get_payment_service(gateway: PaymentGateway = Depends(get_payment_gateway)) -> PaymentService:
     return PaymentService(_uow, gateway, ticket_codes.issue, execute=database_policy.run,
-                          refund_cutoff_hours=config.REFUND_CUTOFF_HOURS)
+                          refund_cutoff_hours=config.REFUND_CUTOFF_HOURS, flights=request_flights)
+
+
+def get_cancellation_service(
+    payments: PaymentService = Depends(get_payment_service),
+) -> CancellationService:
+    return CancellationService(_uow, payments, execute=database_policy.run, flights=request_flights)
 
 
 _bearer = HTTPBearer(auto_error=False)

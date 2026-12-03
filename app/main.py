@@ -9,8 +9,9 @@ from fastapi.staticfiles import StaticFiles
 from app import config
 from app.api.deps import get_order_request_service, get_order_service
 from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments
-from app.order_worker import OrderRequestWorker
+from app.order_worker import OrderRequestWorker, wakeup as order_queue_wakeup
 from app.repositories.database import init_db
+from app.repositories.queue_listener import build_queue_listener
 from app.services import errors
 from app.services.infrastructure_errors import DatabaseUnavailable
 from app.sweeper import HoldSweeper
@@ -26,6 +27,11 @@ async def lifespan(app: FastAPI):
     if config.ORDER_WORKERS > 0:
         background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
                                              config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
+        # PostgreSQL: nghe NOTIFY để cả yêu cầu gửi vào tiến trình API KHÁC cũng đánh thức
+        # worker ở đây ngay. SQLite: None, worker dựa vào tín hiệu nội bộ + hỏi định kỳ.
+        listener = build_queue_listener(config.DATABASE_URL, order_queue_wakeup.set)
+        if listener is not None:
+            background.append(listener)
     for task in background:
         task.start()
     yield

@@ -17,12 +17,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from app.services.errors import (
-    Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError, RefundWindowClosed,
-)
+from app.services.errors import Forbidden, HoldExpired, InvalidState, NotFound, PaymentGatewayError
+from app.services.inventory import release_hold
 from app.services.order_data import OrderData
-from app.services.order_service import release_hold, release_sold
+from app.services.order_states import PAID, CancelContext
 from app.services.payment_gateway import PaymentEvent, PaymentGateway, RefundResult
+from app.services.single_flight import SingleFlight
 from app.services.unit_of_work import UnitOfWork
 
 
@@ -49,7 +49,7 @@ class WebhookOutcome:
 class PaymentService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork], gateway: PaymentGateway,
                  make_ticket_code: Callable[[int], str], clock=_utcnow, execute=None, *,
-                 refund_cutoff_hours: float = 24):
+                 refund_cutoff_hours: float = 24, flights: SingleFlight | None = None):
         self.uow_factory = uow_factory
         self.gateway = gateway
         self.make_ticket_code = make_ticket_code
@@ -57,14 +57,23 @@ class PaymentService:
         self.execute = execute or (lambda operation: operation())
         # Chỉ hoàn tiền khi còn cách giờ diễn ít nhất chừng này.
         self.refund_cutoff = timedelta(hours=refund_cutoff_hours)
+        # Dùng chung một SingleFlight cho cả tiến trình thì mới gộp được request trùng.
+        self.flights = flights or SingleFlight()
 
     # --- Bắt đầu thanh toán ------------------------------------------------
 
     def start_payment(self, user_id: int, order_id: int) -> PaymentData:
         """Tạo giao dịch ở cổng thanh toán cho một đơn đang giữ chỗ và còn hạn.
 
-        Gọi lại nhiều lần (bấm "Thanh toán" hai lần) trả về cùng một giao dịch đang chờ.
+        Gọi lại SAU KHI lần trước xong trả về cùng giao dịch đang chờ (đọc từ DB). Gọi
+        TRONG LÚC lần trước còn chạy (bấm hai lần) được gộp bằng single-flight: không có
+        nó, cả hai cùng thấy "chưa có giao dịch" và tạo hai giao dịch ở cổng.
         """
+        payment, _shared = self.flights.do(("pay", user_id, order_id),
+                                           lambda: self._start_payment(user_id, order_id))
+        return payment
+
+    def _start_payment(self, user_id: int, order_id: int) -> PaymentData:
         order, pending = self.execute(lambda: self._payable_order(user_id, order_id))
         if pending is not None:
             return pending
@@ -115,7 +124,7 @@ class PaymentService:
         event = self.gateway.parse_webhook(headers, body)  # ném lỗi nếu sai chữ ký
         outcome = self.execute(lambda: self._apply(event))
         if outcome.result == "refund_pending":
-            self._refund(outcome.order.id, event.payment_id, outcome.refund_amount)
+            self.settle_refund(outcome.order.id, event.payment_id, outcome.refund_amount)
         return outcome
 
     def _apply(self, event: PaymentEvent) -> WebhookOutcome:
@@ -161,7 +170,7 @@ class PaymentService:
             uow.commit()
         return outcome
 
-    def _refund(self, order_id: int, payment_id: str, amount: Decimal,
+    def settle_refund(self, order_id: int, payment_id: str, amount: Decimal,
                 reason: str = "order could not be confirmed") -> None:
         """Gọi cổng hoàn tiền rồi ghi kết quả. Dòng `refund/pending` không có kết quả
         tương ứng (vd. tiến trình chết giữa chừng) là việc để đối soát xử lý lại."""
@@ -185,7 +194,7 @@ class PaymentService:
         Hai request hủy cùng lúc: chỉ request đổi được dòng đơn mới hoàn kho và gọi cổng.
         """
         order, payment_id = self.execute(lambda: self._begin_refund(user_id, order_id))
-        self._refund(order.id, payment_id, order.total_amount, "cancelled by customer")
+        self.settle_refund(order.id, payment_id, order.total_amount, "cancelled by customer")
         return order
 
     def _begin_refund(self, user_id, order_id):
@@ -197,28 +206,10 @@ class PaymentService:
                 raise Forbidden("not your order")
             if order.status != "paid":
                 raise InvalidState(f"order already {order.status}")
-
-            concert = uow.concerts.get_by_id(uow.ticket_types.get_by_id(order.ticket_type_id).concert_id)
-            if self.clock() + self.refund_cutoff > concert.start_time:
-                raise RefundWindowClosed(
-                    f"refunds close {self.refund_cutoff.total_seconds() / 3600:g} hours before "
-                    f"the concert starts at {concert.start_time.isoformat()}"
-                )
-
-            payment = uow.transactions.succeeded_payment(order_id)
-            if payment is None:  # đơn paid luôn có giao dịch thu tiền; thiếu là dữ liệu hỏng
-                raise InvalidState("order has no settled payment to refund")
-            payment_id = payment.payment_id
-
-            # Trạng thái đã đọc có thể cũ; DB quyết định request nào được hoàn kho.
-            if not uow.orders.mark_refunded(order_id, user_id):
-                raise InvalidState("order is no longer paid")
-            release_sold(uow, order)
-            uow.transactions.record(
-                order_id=order_id, payment_id=payment_id, provider=self.gateway.name,
-                type="refund", status="pending", amount=order.total_amount,
-                raw_log=json.dumps({"event": "refund_requested", "reason": "cancelled by customer"}),
-            )
-            result = OrderData.from_order(order)
+            # Logic huỷ đơn đã thanh toán nằm ở PaidState (State pattern).
+            cancellation = PAID.cancel(self.cancel_context(user_id), uow, order)
             uow.commit()
-        return result, payment_id
+        return cancellation.order, cancellation.refund.payment_id
+
+    def cancel_context(self, user_id: int) -> CancelContext:
+        return CancelContext(user_id, self.clock(), self.refund_cutoff, self.gateway.name)

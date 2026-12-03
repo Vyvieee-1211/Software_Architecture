@@ -5,11 +5,15 @@ import segno
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 
 from app import config
-from app.api.deps import get_current_user, get_order_request_service, get_order_service, get_payment_service
+from app.api.deps import (
+    get_cancellation_service, get_current_user, get_order_request_service, get_order_service,
+    get_payment_service,
+)
 from app.api.schemas import (
     CreateOrderRequest, OrderRequestResponse, OrderResponse, PaymentResponse, TicketResponse,
 )
 from app.repositories.models import User
+from app.services.cancellation_service import CancellationService
 from app.services.order_request_service import OrderRequestData, OrderRequestService
 from app.services.order_service import OrderService
 from app.services.payment_service import PaymentService
@@ -114,14 +118,11 @@ def get_order(
 def cancel_order(
     order_id: int,
     user: User = Depends(get_current_user),
-    orders: OrderService = Depends(get_order_service),
-    payments: PaymentService = Depends(get_payment_service),
+    svc: CancellationService = Depends(get_cancellation_service),
 ):
-    # Trạng thái đọc ở đây chỉ để chọn nhánh; mỗi service tự chuyển trạng thái bằng
-    # UPDATE có điều kiện nên đọc cũ chỉ dẫn tới InvalidState, không bao giờ hoàn kho hai lần.
-    if orders.get_order(user.id, order_id).status == "paid":
-        return payments.refund_order(user.id, order_id)
-    return orders.cancel_order(user.id, order_id)
+    # Đơn tự quyết định cách huỷ theo trạng thái của nó (State pattern, xem order_states.py),
+    # trong một UoW duy nhất; router không còn rẽ nhánh theo status.
+    return svc.cancel(user.id, order_id)
 
 
 @router.post(

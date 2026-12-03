@@ -35,7 +35,8 @@ def now():
 
 @pytest.fixture
 def sessions():
-    engine = create_engine(URL, pool_size=20, max_overflow=100)
+    # connect_timeout: DB không chạy thì báo lỗi sau vài giây thay vì treo cả bộ test.
+    engine = create_engine(URL, pool_size=20, max_overflow=100, connect_args={"connect_timeout": 5})
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -256,3 +257,88 @@ def test_same_key_burst_then_competing_workers_create_one_order(sessions):
         assert db.scalar(select(func.count()).select_from(OrderRequest)) == 1
         assert db.scalar(select(func.count()).select_from(Order)) == 1
     assert inventory(sessions)[:2] == (18, 2)
+
+
+def test_competing_batch_workers_never_oversell(sessions):
+    """Worker xử lý theo lô (SAVEPOINT cho từng yêu cầu) tranh nhau: vẫn đúng 20 đơn,
+    80 yêu cầu SoldOut, không đơn mồ côi, tồn kho khớp."""
+    uow = lambda: SqlAlchemyUnitOfWork(sessions)  # noqa: E731
+    svc = OrderRequestService(uow, OrderService(uow, execute=policy().run), execute=policy().run,
+                              batch_size=10)
+    run_parallel(100, lambda i: svc.submit(user_id=i + 1, ticket_type_id=1, quantity=1))
+
+    processed = run_parallel(8, lambda i: svc.drain())
+    assert all(kind == "ok" for kind, _ in processed), processed
+    assert sum(count for _, count in processed) == 100
+
+    with sessions() as db:
+        statuses = db.scalars(select(OrderRequest.status)).all()
+        assert statuses.count("succeeded") == 20 and statuses.count("failed") == 80
+        assert db.scalar(select(func.count()).select_from(Order)) == 20
+    remaining, active, total, by_status = inventory(sessions)
+    assert remaining == 0 and active == 20 == total and by_status == {"held": 20}
+
+
+def test_notify_wakes_listener_only_after_commit(sessions):
+    """Publish–Subscribe qua LISTEN/NOTIFY: tin chỉ tới khi transaction xếp yêu cầu commit."""
+    from app.repositories.queue_listener import build_queue_listener
+
+    woke = threading.Event()
+    listener = build_queue_listener(URL, woke.set)
+    listener.start()
+    try:
+        assert woke.wait(5)  # lần đánh thức khi vừa kết nối LISTEN
+        woke.clear()
+        with SqlAlchemyUnitOfWork(sessions) as uow:
+            uow.order_requests.create(user_id=1, ticket_type_id=1, quantity=1, idempotency_key=None)
+            assert not woke.wait(0.5)  # chưa commit → chưa có tin
+            uow.commit()
+        assert woke.wait(5)
+    finally:
+        listener.stop()
+
+
+def test_batches_lock_users_in_one_order_so_they_never_deadlock(sessions, monkeypatch, caplog):
+    """Lô A (hạng 1: user1 → user2) và lô B (hạng 2: user2 → user1) chạy song song.
+    Nếu khoá user theo thứ tự đến, mỗi lô giữ một user và chờ user lô kia đang giữ →
+    PostgreSQL báo deadlock và một lô phải chạy lại (log `db_retry`). Khoá trước mọi user
+    của lô theo id tăng dần thì lô sau chỉ chờ lô trước, không có retry nào."""
+    with sessions() as db:
+        add_ticket_type(db, concert_id=1, name="VIP", price=Decimal("200"), total_quantity=20)
+        db.commit()
+    uow = lambda: SqlAlchemyUnitOfWork(sessions)  # noqa: E731
+    svc = OrderRequestService(uow, OrderService(uow, execute=policy().run), execute=policy().run,
+                              batch_size=10)
+    # Thứ tự đến: (u1, hạng 1), (u2, hạng 2), (u2, hạng 1), (u1, hạng 2)
+    # → lô hạng 1 = [u1, u2], lô hạng 2 = [u2, u1].
+    for user_id, ticket_type_id in [(1, 1), (2, 2), (2, 1), (1, 2)]:
+        svc.submit(user_id, ticket_type_id, 1)
+
+    # Sau yêu cầu đầu tiên của mỗi lô, chờ lô kia cũng xử lý xong yêu cầu đầu: ép đúng
+    # thứ tự đan xen gây deadlock. Khi đã sửa, lô sau bị chặn ở bước khoá user nên không
+    # tới được điểm hẹn; lô trước hết thời gian chờ rồi chạy tiếp.
+    rendezvous = threading.Barrier(2, timeout=2)
+    first_done = threading.local()
+    real_place_in = OrderService.place_in
+
+    def place_in(self, uow_, *args, **kwargs):
+        result = real_place_in(self, uow_, *args, **kwargs)
+        if not getattr(first_done, "value", False):
+            first_done.value = True
+            try:
+                rendezvous.wait()
+            except threading.BrokenBarrierError:
+                pass
+        return result
+
+    monkeypatch.setattr(OrderService, "place_in", place_in)
+    caplog.set_level("WARNING", logger="app.repositories.resilience")
+
+    processed = run_parallel(2, lambda i: svc.process_next())
+
+    assert [kind for kind, _ in processed] == ["ok", "ok"], processed
+    assert sorted(count for _, count in processed) == [2, 2]
+    assert not [r for r in caplog.records if "db_retry" in r.getMessage()], "có deadlock/retry"
+    with sessions() as db:
+        assert set(db.scalars(select(OrderRequest.status))) == {"succeeded"}
+        assert db.scalar(select(func.count()).select_from(Order)) == 4
