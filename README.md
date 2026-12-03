@@ -137,7 +137,7 @@ Một nguyên tắc thiết kế quan trọng là tầng `services` không phụ
 
 Nghiệp vụ đơn hàng dùng **Unit of Work**: `OrderService` mở một UoW cho mỗi lần đặt/hủy vé và commit khi toàn bộ nghiệp vụ thành công. `SqlAlchemyUnitOfWork` quản lý session dùng chung giữa các repository, rollback khi có lỗi hoặc chưa commit và luôn đóng session. Service trả snapshot `OrderData` để kết quả không phụ thuộc session đã đóng. Luồng tài khoản hiện tại vẫn dùng `get_db()`; chi tiết thay đổi và kiểm chứng nằm trong [readmefix.md](readmefix.md).
 
-Xử lý lỗi DB bổ sung giới hạn chờ connection/khóa SQLite, retry toàn bộ nghiệp vụ đơn hàng bằng session mới cho lỗi có thể thử lại an toàn, và circuit breaker dùng chung trong mỗi tiến trình. Khi DB không khả dụng, API trả HTTP 503 kèm `Retry-After`; không tự replay giao dịch mất kết nối có kết quả commit chưa xác định. Cấu hình nằm trong [.env.example](.env.example), phạm vi và giới hạn được mô tả trong báo cáo mục 4 tại [readmefix.md](readmefix.md).
+Xử lý lỗi DB bổ sung giới hạn chờ connection/khóa SQLite, retry toàn bộ nghiệp vụ đơn hàng bằng session mới cho lỗi có thể thử lại an toàn, và circuit breaker dùng chung trong mỗi tiến trình. Khi DB không khả dụng, API trả HTTP 503 kèm `Retry-After`; không tự replay giao dịch mất kết nối có kết quả commit chưa xác định. Cấu hình đọc từ biến môi trường; file `.env` ở thư mục gốc (không commit, chép từ [.env.example](.env.example)) được nạp tự động nhưng không ghi đè biến đã đặt. Phạm vi và giới hạn được mô tả trong báo cáo mục 4 tại [readmefix.md](readmefix.md).
 
 ### 5.3. Data Access Layer – Tầng truy cập dữ liệu
 
@@ -168,7 +168,7 @@ POST /orders            POST /orders/{id}/pay        webhook cổng thanh toán
 
 1. **Giữ chỗ** (`POST /orders`, một transaction): khóa dòng user → kiểm tra `sale_open_time <= now < start_time` → kiểm tra giới hạn vé đang giữ của người dùng (mặc định 10) → trừ tạm `remaining` bằng `UPDATE … WHERE remaining >= quantity` → tạo đơn `held` với `expires_at = now + 12 phút`, chốt `unit_price`/`total_amount` → gán N vé trống trong bảng `tickets` cho đơn (`FOR UPDATE SKIP LOCKED` trên PostgreSQL).
 2. **Thanh toán** (`POST /orders/{id}/pay`): tạo giao dịch ở cổng thanh toán **ngoài** transaction DB, ghi dòng `payment/pending` vào `transactions`, trả `payment_url` để chuyển hướng khách.
-3. **Phản hồi của bên thứ ba** (`POST /payments/webhook`): kiểm tra chữ ký HMAC, ghi sự kiện vào `transactions` (ràng buộc duy nhất → webhook gửi lặp chỉ được xử lý một lần), rồi chuyển trạng thái đơn bằng `UPDATE … WHERE status='held' AND expires_at > now`. Chốt được thì vé chuyển `sold` và sinh mã QR có chữ ký; không chốt được (đơn đã hết hạn, bị hủy, sai số tiền) thì **không xuất vé** và gọi hoàn tiền.
+3. **Phản hồi của bên thứ ba** (`POST /payments/webhook`; VNPay gọi IPN bằng `GET` cùng đường dẫn): kiểm tra chữ ký HMAC, ghi sự kiện vào `transactions` (ràng buộc duy nhất → webhook gửi lặp chỉ được xử lý một lần), rồi chuyển trạng thái đơn bằng `UPDATE … WHERE status='held' AND expires_at > now`. Chốt được thì vé chuyển `sold` và sinh mã QR có chữ ký; không chốt được (đơn đã hết hạn, bị hủy, sai số tiền) thì **không xuất vé** và gọi hoàn tiền.
 4. **Hết hạn**: luồng nền `HoldSweeper` quét đơn `held` quá hạn, mỗi đơn một transaction, chỉ hoàn kho cho đơn thực sự đổi được trạng thái.
 5. **Xuất vé**: `GET /orders/{id}/tickets` trả từng vé với `seat_no` và nội dung QR; `GET /orders/{id}/tickets/{ticket_id}/qr` trả ảnh SVG.
 6. **Hủy đơn đã thanh toán** (`DELETE /orders/{id}` trên đơn `paid`): chỉ nhận khi còn cách giờ diễn ít nhất `REFUND_CUTOFF_HOURS` (mặc định 24h), quá mốc trả `409 RefundWindowClosed`. Một transaction chuyển `paid → refunded` bằng `UPDATE … WHERE status='paid'`, trả vé về kho và xóa mã QR (vé cũ không còn quét được), ghi `refund/pending`; sau đó gọi cổng hoàn toàn bộ tiền **ngoài** transaction và ghi `refund/succeeded|failed`. Cổng hoàn lỗi thì đơn vẫn `refunded`, dòng `refund/pending` không có kết quả là việc của đối soát.
@@ -184,7 +184,14 @@ Mọi lần chuyển trạng thái đơn (`held → paid | expired | cancelled |
 |`tickets`|`ticket_type_id`, `seat_no`, `order_id`, `status`, `qr_code`, `version`|Mỗi vé một dòng, sinh sẵn khi tạo hạng vé; `version` là khóa lạc quan.|
 |`transactions`|`order_id`, `payment_id`, `provider`, `type`, `status`, `amount`, `raw_log`|Log dòng tiền, chỉ ghi thêm; duy nhất theo `(provider, payment_id, type, status)`.|
 
-Cổng thanh toán được trừu tượng hóa bằng giao diện `PaymentGateway` (`app/services/payment_gateway.py`). Bản giả lập `app/integrations/mock_payment.py` đóng vai bên thứ ba (trang thanh toán tại `/mock-gateway/checkout`, webhook ký HMAC-SHA256); nối cổng thật (VNPay, MoMo…) là viết thêm một adapter và đăng ký trong `build_payment_gateway`.
+Cổng thanh toán được trừu tượng hóa bằng giao diện `PaymentGateway` (`app/services/payment_gateway.py`) với ba thao tác: tạo giao dịch, đọc webhook đã kiểm tra chữ ký, hoàn tiền. Chọn adapter bằng `PAYMENT_PROVIDER`:
+
+|`PAYMENT_PROVIDER`|Adapter|Tạo giao dịch|Báo kết quả|Hoàn tiền|
+|-|-|-|-|-|
+|`mock` (mặc định)|`app/integrations/mock_payment.py`|URL trang giả lập `/mock-gateway/checkout`|`POST /payments/webhook`, HMAC-SHA256|luôn thành công|
+|`vnpay`|`app/integrations/vnpay.py`|URL `vpcpay.html` ký HMAC-SHA512 (không gọi API)|IPN `GET /payments/webhook`, HMAC-SHA512; trả `{"RspCode":"00"}`|API `merchant_webapi/api/transaction`, cần `vnp_TransactionNo`/`vnp_PayDate` từ IPN|
+
+Vì hoàn tiền ở VNPay cần mã giao dịch phía cổng, `refund()` nhận thêm `payment_raw` là nguyên văn IPN đã lưu ở `transactions.raw_log` của dòng `payment/succeeded`. Trả tiền xong, VNPay đưa khách về `GET /payments/return/vnpay`: kết quả kèm theo đã ký nên được kiểm tra và chốt đơn ngay (giống IPN; IPN tới sau là trùng lặp vô hại), rồi chuyển khách tới trang đơn `PAYMENT_RETURN_URL/{id}`. Nhờ vậy sandbox chạy được cả trên localhost; IPN `GET /payments/webhook` (khai trong trang quản trị merchant, cần địa chỉ công khai) chỉ cần khi khách đóng tab trước lúc quay về. `PAYMENT_PROVIDER` nhận nhiều cổng cách nhau bằng dấu phẩy (vd. `vnpay,mock`): khách chọn cổng trên trang đơn. Key sandbox đặt trong `VNPAY_TMN_CODE`/`VNPAY_HASH_SECRET` (file `.env` hoặc biến môi trường, không commit).
 
 \---
 
@@ -320,6 +327,16 @@ python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+Chạy cấu hình kiểm tải trên Windows với **1 API worker**, pool **20 + 10 kết nối mỗi
+tiến trình**, thời gian chờ pool **2 giây**:
+
+```powershell
+.\scripts\start_api.ps1
+```
+
+Docker image cũng mặc định chạy 1 worker. Không dùng `--reload` khi đo tải.
+Các giá trị này là cấu hình thử nghiệm; kết quả chịu tải cần đối chiếu báo cáo Locust.
+
 **Bước 4: Khởi tạo dữ liệu mẫu**
 
 Mở terminal khác, kích hoạt cùng môi trường ảo rồi chạy:
@@ -328,7 +345,13 @@ Mở terminal khác, kích hoạt cùng môi trường ảo rồi chạy:
 python -m scripts.seed
 ```
 
-### 7.4. Tài liệu API
+### 7.4. Đưa lên Render (web công khai)
+
+`render.yaml` tạo sẵn web service (build từ `Dockerfile`) và PostgreSQL miễn phí trên Render.
+Có địa chỉ công khai cố định thì đăng ký được cổng thanh toán sandbox (VNPay cần website và IPN URL).
+Hướng dẫn từng bước: [docs/deploy-render.md](docs/deploy-render.md).
+
+### 7.5. Tài liệu API
 
 Khi ứng dụng đang chạy, truy cập:
 
@@ -353,7 +376,10 @@ Khi ứng dụng đang chạy, truy cập:
 |`POST`|`/orders/{id}/pay`|Bearer Token|Tạo giao dịch ở cổng thanh toán, trả `payment_url`. 409 `HoldExpired` nếu quá hạn.|
 |`GET`|`/orders/{id}/tickets`|Bearer Token|Các vé của đơn (`seat_no`, `qr_code` khi đã thanh toán).|
 |`GET`|`/orders/{id}/tickets/{ticket_id}/qr`|Bearer Token|Ảnh QR (SVG) của một vé đã xuất.|
-|`POST`|`/payments/webhook`|Chữ ký HMAC|Cổng thanh toán báo kết quả; 401 `InvalidWebhookSignature`.|
+|`POST`|`/payments/webhook`, `/payments/webhook/{provider}`|Chữ ký HMAC|Cổng giả lập báo kết quả; 401 `InvalidWebhookSignature`.|
+|`GET`|`/payments/webhook`|Chữ ký HMAC|IPN của VNPay (chỉ khi `PAYMENT_PROVIDER=vnpay`); trả `{"RspCode": "00"\|"02"\|"97"\|"01"}`.|
+|`GET`|`/payments/return/{provider}`|Chữ ký của cổng|VNPay đưa khách quay lại: kiểm tra chữ ký, chốt đơn, chuyển tới trang đơn.|
+|`GET`|`/payments/providers`|Không yêu cầu|Các cổng thanh toán đang bật (cổng mặc định đứng đầu).|
 |`GET`/`POST`|`/mock-gateway/checkout`, `/mock-gateway/pay`|Không yêu cầu|Trang và API của cổng thanh toán giả lập (chỉ khi `PAYMENT_PROVIDER=mock`).|
 |`GET`|`/health`|Không yêu cầu|Kiểm tra trạng thái hoạt động cơ bản của API.|
 

@@ -13,15 +13,18 @@ InvalidState, không bao giờ hoàn kho hai lần.
 Thêm thao tác mới cho mọi trạng thái (vd. đổi vé) = thêm một phương thức ở lớp gốc và
 ghi đè ở trạng thái cho phép, không phải rải thêm `if/elif` khắp router và service.
 """
-import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
 
 from app.services.errors import InvalidState, RefundWindowClosed
 from app.services.order_data import OrderData
 from app.services.inventory import release_hold, release_sold
 from app.services.unit_of_work import UnitOfWork
+
+# Ghi `refund/pending` và lệnh hoàn vào outbox trong transaction của người gọi
+# (PaymentService._request_refund): (uow, order_id, payment_id, provider, amount, reason, payment_raw).
+RequestRefund = Callable[..., None]
 
 
 @dataclass(frozen=True)
@@ -29,23 +32,17 @@ class CancelContext:
     """Những gì một trạng thái cần biết để huỷ đơn, không phụ thuộc HTTP hay DB."""
     user_id: int
     now: datetime
-    refund_cutoff: timedelta
-    provider: str  # tên cổng thanh toán, để ghi dòng refund/pending
-
-
-@dataclass(frozen=True)
-class RefundRequest:
-    """Việc còn phải làm SAU khi transaction commit: gọi cổng hoàn tiền.
-    Không gọi cổng trong transaction (nguyên tắc của PaymentService)."""
-    payment_id: str
-    amount: Decimal
-    reason: str
+    refund_cutoff: timedelta = timedelta(0)
+    # Chỉ PaidState cần: đơn giữ chỗ chưa trả tiền nên không có gì để hoàn.
+    request_refund: RequestRefund | None = None
 
 
 @dataclass(frozen=True)
 class Cancellation:
     order: OrderData
-    refund: RefundRequest | None = None
+    # True: lệnh hoàn tiền đã nằm trong outbox; người gọi đánh thức relay SAU khi commit.
+    # Không đường request nào gọi cổng hoàn tiền (Transactional Outbox).
+    refund_queued: bool = False
 
 
 class OrderState:
@@ -72,13 +69,15 @@ class HeldState(OrderState):
 
 
 class PaidState(OrderState):
-    """Đã thanh toán: huỷ = thu hồi vé (QR hết hiệu lực), trả vé về kho, ghi yêu cầu hoàn
-    tiền; lời gọi cổng hoàn tiền là việc của người gọi sau khi commit."""
+    """Đã thanh toán: huỷ = thu hồi vé (QR hết hiệu lực), trả vé về kho, ghi `refund/pending`
+    và lệnh hoàn vào outbox, tất cả trong transaction của người gọi. Relay gọi cổng sau đó."""
 
     def __init__(self):
         super().__init__("paid")
 
     def cancel(self, ctx, uow, order):
+        if ctx.request_refund is None:
+            raise RuntimeError("PaidState.cancel needs CancelContext.request_refund")
         concert = uow.concerts.get_by_id(uow.ticket_types.get_by_id(order.ticket_type_id).concert_id)
         if ctx.now + ctx.refund_cutoff > concert.start_time:
             raise RefundWindowClosed(
@@ -89,17 +88,15 @@ class PaidState(OrderState):
         if payment is None:  # đơn paid luôn có giao dịch thu tiền; thiếu là dữ liệu hỏng
             raise InvalidState("order has no settled payment to refund")
 
+        # Trạng thái đã đọc có thể cũ; DB quyết định request nào được hoàn kho.
         if not uow.orders.mark_refunded(order.id, ctx.user_id):
             raise InvalidState("order is no longer paid")
         release_sold(uow, order)
-        reason = "cancelled by customer"
-        uow.transactions.record(
-            order_id=order.id, payment_id=payment.payment_id, provider=ctx.provider,
-            type="refund", status="pending", amount=order.total_amount,
-            raw_log=json.dumps({"event": "refund_requested", "reason": reason}),
-        )
-        return Cancellation(OrderData.from_order(order),
-                            RefundRequest(payment.payment_id, order.total_amount, reason))
+        # Hoàn qua đúng cổng đã thu tiền (payment.provider), kèm nguyên văn webhook thu tiền
+        # vì cổng thật cần mã giao dịch trong đó.
+        ctx.request_refund(uow, order.id, payment.payment_id, payment.provider,
+                           order.total_amount, "cancelled by customer", payment.raw_log)
+        return Cancellation(OrderData.from_order(order), refund_queued=True)
 
 
 HELD = HeldState()

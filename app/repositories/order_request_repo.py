@@ -23,6 +23,11 @@ class OrderRequestRepository:
     def __init__(self, db: Session):
         self.db = db
 
+    def count_pending(self) -> int:
+        return self.db.scalar(
+            select(func.count()).select_from(OrderRequest).where(OrderRequest.status == "pending")
+        )
+
     def create(self, *, user_id: int, ticket_type_id: int, quantity: int,
                idempotency_key: str | None) -> OrderRequest | None:
         """Xếp một yêu cầu vào hàng đợi. Trả None nếu (user, key) đã có yêu cầu.

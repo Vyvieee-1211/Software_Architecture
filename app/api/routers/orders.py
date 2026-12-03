@@ -1,3 +1,4 @@
+import io
 from dataclasses import asdict
 from typing import Annotated
 
@@ -7,10 +8,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from app import config
 from app.api.deps import (
     get_cancellation_service, get_current_user, get_order_request_service, get_order_service,
-    get_payment_service,
+    get_payment_service, limit_per_user,
 )
 from app.api.schemas import (
-    CreateOrderRequest, OrderRequestResponse, OrderResponse, PaymentResponse, TicketResponse,
+    CreateOrderRequest, OrderRequestResponse, OrderResponse, PayRequest, PaymentResponse, TicketResponse,
 )
 from app.repositories.models import User
 from app.services.cancellation_service import CancellationService
@@ -41,6 +42,16 @@ IdempotencyKey = Annotated[
 ]
 
 
+WaitingRoomPass = Annotated[
+    str | None,
+    Header(
+        alias="X-Waiting-Room-Pass",
+        description="Thẻ vào cửa lấy từ `GET /concerts/{id}/waiting-room` (status admitted). Bắt buộc "
+                    "trong đợt mở bán có waiting room; ngoài đợt đó thì bỏ qua.",
+    ),
+]
+
+
 def request_status_url(request_id: int) -> str:
     return f"/orders/requests/{request_id}"
 
@@ -63,17 +74,22 @@ def _request_response(response: Response, request: OrderRequestData, order=None)
         202: {"description": "Đã nhận yêu cầu. Hỏi `GET /orders/requests/{id}` (header Location) "
                              "sau `Retry-After` giây cho đến khi status là succeeded/failed."},
         400: {"description": "Chưa mở bán (SaleNotOpen) hoặc concert đã diễn ra (SaleClosed)."},
+        403: {"description": "Đang trong đợt mở bán có waiting room mà thiếu/sai pass (WaitingRoomRequired)."},
         409: {"description": "Đã hết vé, hoặc Idempotency-Key đã dùng cho yêu cầu khác."},
+        429: {"description": "Gửi quá nhiều yêu cầu đặt mua (RateLimited), xem Retry-After."},
     },
+    dependencies=[Depends(limit_per_user("orders"))],
 )
 def create_order(
     body: CreateOrderRequest,
     response: Response,
     idempotency_key: IdempotencyKey = None,
+    waiting_room_pass: WaitingRoomPass = None,
     user: User = Depends(get_current_user),
     svc: OrderRequestService = Depends(get_order_request_service),
 ):
-    request, created = svc.submit(user.id, body.ticket_type_id, body.quantity, idempotency_key)
+    request, created = svc.submit(user.id, body.ticket_type_id, body.quantity, idempotency_key,
+                                  waiting_room_pass)
     if not created:
         response.headers["Idempotent-Replayed"] = "true"
     return _request_response(response, request)
@@ -83,6 +99,7 @@ def create_order(
     "/requests/{request_id}",
     response_model=OrderRequestResponse,
     summary="Trạng thái yêu cầu giữ chỗ: pending → succeeded (kèm đơn) | failed (kèm lỗi)",
+    dependencies=[Depends(limit_per_user("order_status"))],
 )
 def get_order_request(
     request_id: int,
@@ -133,10 +150,11 @@ def cancel_order(
 )
 def pay_order(
     order_id: int,
+    body: PayRequest | None = None,
     user: User = Depends(get_current_user),
     svc: PaymentService = Depends(get_payment_service),
 ):
-    return svc.start_payment(user.id, order_id)
+    return svc.start_payment(user.id, order_id, body.provider if body else None)
 
 
 @router.get("/{order_id}/tickets", response_model=list[TicketResponse])
@@ -163,5 +181,8 @@ def get_ticket_qr(
     ticket = next((t for t in svc.list_tickets(user.id, order_id) if t.id == ticket_id), None)
     if ticket is None or ticket.qr_code is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ticket has not been issued")
-    svg = segno.make(ticket.qr_code, error="m").svg_inline(scale=6, border=2)
-    return Response(content=svg, media_type="image/svg+xml")
+    # Phải là file SVG độc lập (có xmlns): svg_inline() bỏ xmlns nên <img> không vẽ được.
+    buffer = io.BytesIO()
+    segno.make(ticket.qr_code, error="m").save(buffer, kind="svg", scale=6, border=2, xmldecl=False)
+    return Response(content=buffer.getvalue(), media_type="image/svg+xml",
+                    headers={"Cache-Control": "private, no-store"})

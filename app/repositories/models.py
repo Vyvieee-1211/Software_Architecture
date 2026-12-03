@@ -180,3 +180,95 @@ class Transaction(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     raw_log: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class PaymentInbox(Base):
+    """Inbox: sự kiện cổng thanh toán đã kiểm chữ ký, ghi nguyên văn rồi trả lời cổng ngay;
+    worker xử lý (chốt đơn, xuất vé, hoặc ghi lệnh hoàn) sau đó
+    (xem docs/adr-001-payment-inbox-outbox.md).
+
+    event_key: payment:succeeded | payment:failed. Cùng một sự kiện gửi lặp (IPN gửi lại,
+    IPN + trang quay về) chỉ ghi được một dòng nhờ khóa duy nhất.
+    status: pending → done (result = paid | failed | refund_pending | duplicate)
+            | failed (lỗi quá số lần, cần xử lý tay).
+    `received_at` → `processed_at` là độ trễ webhook → vé.
+    """
+
+    __tablename__ = "payment_inbox"
+    __table_args__ = (
+        UniqueConstraint("provider", "payment_id", "event_key", name="uq_payment_inbox_event"),
+        Index("ix_payment_inbox_due", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    payment_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    raw: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    result: Mapped[str | None] = mapped_column(String(20))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class PaymentOutbox(Base):
+    """Transactional Outbox: việc phải làm với hệ thống ngoài, ghi CÙNG transaction với thay
+    đổi trạng thái đơn rồi được relay gửi đi sau (xem docs/adr-001-payment-inbox-outbox.md).
+
+    kind: refund (gọi cổng hoàn tiền) | tickets_issued (vé đã xuất; hiện chỉ ghi log).
+    status: pending → sent | dead (thử quá số lần, cần xử lý tay).
+    Relay "thuê" một dòng bằng cách đẩy `next_attempt_at` lên `now + lease` và tăng
+    `attempts`; tiến trình chết giữa chừng thì hết hạn thuê, relay khác lấy lại.
+    `attempts` còn là mã rào (fencing token): relay chỉ ghi được kết quả nếu dòng vẫn đúng
+    lần thử nó đã nhận.
+    """
+
+    __tablename__ = "payment_outbox"
+    __table_args__ = (
+        # Mỗi giao dịch thu tiền có tối đa một lệnh hoàn và một sự kiện xuất vé. Mã yêu cầu
+        # hoàn gửi cổng suy ra từ khóa này, nên gửi lại không thành hoàn hai lần.
+        UniqueConstraint("kind", "provider", "payment_id", name="uq_payment_outbox_message"),
+        Index("ix_payment_outbox_due", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    payment_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WaitingRoomEntry(Base):
+    """Một người đang xếp hàng chờ vào luồng mua vé của một concert (Virtual Waiting Room).
+
+    Thứ tự hàng chờ là thứ tự `id` (ai vào trước có id nhỏ hơn: FIFO). Người thứ k (đếm từ 0)
+    được vào khi số suất đã mở ≥ k + 1; suất mở dần theo thời gian kể từ giờ mở bán, nên
+    không cần tiến trình nền nào "gọi tên". `admitted_at` ghi lúc người đó lần đầu thấy mình
+    được vào; thẻ vào cửa hết hạn sau WAITING_ROOM_PASS_MINUTES tính từ mốc này.
+    """
+
+    __tablename__ = "waiting_room_entries"
+    __table_args__ = (
+        UniqueConstraint("concert_id", "user_id", name="uq_waiting_room_concert_user"),
+        Index("ix_waiting_room_concert_id", "concert_id", "id"),  # đếm số người đứng trước
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Không đặt khóa ngoại: admin xóa concert thì hàng chờ cũ chỉ còn là dữ liệu mồ côi vô hại.
+    concert_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    admitted_at: Mapped[datetime | None] = mapped_column(DateTime)

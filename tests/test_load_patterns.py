@@ -13,6 +13,15 @@ from app.services.errors import InvalidState
 from app.services.single_flight import SingleFlight
 from tests.conftest import add_ticket_type
 from tests.test_api import auth_header, client, drain_order_queue, place_order  # noqa: F401
+from tests.test_booking_flow import expire_now
+
+
+@pytest.fixture
+def events(monkeypatch):
+    """Thay bộ lắng nghe Domain Events của tiến trình bằng một bộ ghi lại sự kiện."""
+    seen = []
+    monkeypatch.setattr(deps.domain_events, "_listeners", (seen.append,))
+    return seen
 
 
 def status_of(client, location, headers):
@@ -45,6 +54,17 @@ def test_batch_isolates_business_failures_with_savepoints(client):
     assert client.get("/orders/me", headers=users[1]).json() == []
     # Bất biến tồn kho: phần dở của yêu cầu lỗi đã bị rollback về savepoint.
     assert stock(1) == (0, 0)
+
+
+def test_batch_publishes_order_held_after_commit_for_created_orders_only(client, events):
+    users = [auth_header(client, f"e{i}@example.com") for i in range(3)]
+    for q, h in zip([2, 2, 1], users):
+        client.post("/orders", json={"ticket_type_id": 1, "quantity": q}, headers=h)
+
+    assert deps.get_order_request_service().process_next() == 3
+
+    held = [(e.name, e.quantity) for e in events]
+    assert held == [("OrderHeld", 2), ("OrderHeld", 1)]  # yêu cầu SoldOut không phát gì
 
 
 def test_batch_groups_requests_of_the_same_ticket_type(client):
@@ -97,6 +117,23 @@ def test_cancel_held_order_uses_one_unit_of_work(client, monkeypatch):
     assert r.status_code == 200 and r.json()["status"] == "cancelled"
     assert len(opened) == 2  # xác thực + huỷ (trước đây 3: thêm một lần đọc trạng thái)
     assert stock(1) == (3, 3)
+
+
+def test_cancel_overdue_hold_expires_it_in_the_same_unit_of_work(client, monkeypatch, events):
+    """Như route cũ (GET rồi rẽ nhánh): giữ chỗ đã quá hạn thì hết hạn chứ không thành
+    "đã huỷ", khách nhận InvalidState; vẫn chỉ 2 lần lấy kết nối."""
+    h = auth_header(client)
+    order = place_order(client, {"ticket_type_id": 1, "quantity": 2}, h).json()
+    expire_now(order["id"])
+    opened = count_sessions(monkeypatch)
+
+    r = client.delete(f"/orders/{order['id']}", headers=h)
+
+    assert r.status_code == 409 and r.json() == {"error": "InvalidState", "detail": "order already expired"}
+    assert len(opened) == 2
+    assert client.get(f"/orders/{order['id']}", headers=h).json()["status"] == "expired"
+    assert stock(1) == (3, 3)
+    assert [(e.name, e.order_id) for e in events][-1] == ("HoldExpired", order["id"])
 
 
 def test_terminal_states_refuse_cancel(client):
@@ -179,7 +216,8 @@ def test_double_click_pay_creates_one_gateway_payment(client, monkeypatch):
     user_id = client.get("/auth/me", headers=h).json()["id"]
     results = []
     threads = [threading.Thread(target=lambda: results.append(
-        deps.get_payment_service(gateway).start_payment(user_id, order["id"]))) for _ in range(2)]
+        deps.get_payment_service(deps.get_payment_gateways()).start_payment(user_id, order["id"])))
+        for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:

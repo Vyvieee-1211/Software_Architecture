@@ -7,9 +7,18 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config
-from app.api.deps import get_order_request_service, get_order_service
-from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments
+from app.api.deps import (
+    check_readiness, get_database_metrics, get_order_request_service, get_order_service,
+    get_payment_gateways, get_payment_service,
+)
+from app.api.load_shedding import LoadShedder
+from app.api.rate_limit import RateLimitExceeded
+from app.api.routers import auth, concerts, orders, concert_management, mock_gateway, payments, waiting_room
+from app.integrations import payment_providers
+from app.inbox_worker import build_inbox_worker
+from app.observability import observe_runtime
 from app.order_worker import OrderRequestWorker, wakeup as order_queue_wakeup
+from app.outbox_relay import build_outbox_relay
 from app.repositories.database import init_db
 from app.repositories.queue_listener import build_queue_listener
 from app.services import errors
@@ -19,24 +28,36 @@ from app.sweeper import HoldSweeper
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    background = []
-    if config.HOLD_SWEEP_INTERVAL_SECONDS > 0:
-        background.append(HoldSweeper(lambda: get_order_service().expire_holds(),
-                                      config.HOLD_SWEEP_INTERVAL_SECONDS))
-    if config.ORDER_WORKERS > 0:
-        background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
-                                             config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
-        # PostgreSQL: nghe NOTIFY để cả yêu cầu gửi vào tiến trình API KHÁC cũng đánh thức
-        # worker ở đây ngay. SQLite: None, worker dựa vào tín hiệu nội bộ + hỏi định kỳ.
-        listener = build_queue_listener(config.DATABASE_URL, order_queue_wakeup.set)
-        if listener is not None:
-            background.append(listener)
-    for task in background:
-        task.start()
-    yield
-    for task in background:
-        task.stop()
+    async with observe_runtime(get_database_metrics):
+        init_db()
+        background = []
+        if config.HOLD_SWEEP_INTERVAL_SECONDS > 0:
+            background.append(HoldSweeper(lambda: get_order_service().expire_holds(),
+                                          config.HOLD_SWEEP_INTERVAL_SECONDS))
+        if config.ORDER_WORKERS > 0:
+            background.append(OrderRequestWorker(lambda: get_order_request_service().process_next(),
+                                                 config.ORDER_WORKERS, config.ORDER_WORKER_POLL_SECONDS))
+            # PostgreSQL: nghe NOTIFY để cả yêu cầu gửi vào tiến trình API KHÁC cũng đánh thức
+            # worker ở đây ngay. SQLite: None, worker dựa vào tín hiệu nội bộ + hỏi định kỳ.
+            listener = build_queue_listener(config.DATABASE_URL, order_queue_wakeup.set)
+            if listener is not None:
+                background.append(listener)
+        if config.PAYMENT_INBOX_WORKERS > 0:
+            background.append(build_inbox_worker(
+                lambda: get_payment_service(get_payment_gateways()).process_next_inbox(),
+                config.PAYMENT_INBOX_WORKERS, config.PAYMENT_INBOX_POLL_SECONDS))
+        if config.PAYMENT_OUTBOX_WORKERS > 0:
+            # Không phụ thuộc request: dùng bộ cổng của tiến trình (get_payment_gateways), không qua Depends.
+            background.append(build_outbox_relay(
+                lambda: get_payment_service(get_payment_gateways()).relay_next(),
+                config.PAYMENT_OUTBOX_WORKERS, config.PAYMENT_OUTBOX_POLL_SECONDS))
+        for task in background:
+            task.start()
+        try:
+            yield
+        finally:
+            for task in background:
+                task.stop()
 
 
 app = FastAPI(
@@ -48,10 +69,11 @@ app = FastAPI(
 
 app.include_router(auth.router)
 app.include_router(concerts.router)
+app.include_router(waiting_room.router)
 app.include_router(orders.router)
 app.include_router(concert_management.router)
 app.include_router(payments.router)
-if config.PAYMENT_PROVIDER == "mock":
+if "mock" in payment_providers():
     app.include_router(mock_gateway.router)
 
 
@@ -70,7 +92,9 @@ ERROR_STATUS = {
     errors.HoldExpired: 409,
     errors.InvalidWebhookSignature: 401,
     errors.PaymentGatewayError: 502,
+    errors.UnsupportedPaymentProvider: 400,
     errors.RefundWindowClosed: 409,
+    errors.WaitingRoomRequired: 403,
 }
 
 
@@ -88,6 +112,21 @@ def health():
     return {"status": "ok"}
 
 
+@app.exception_handler(RateLimitExceeded)
+def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"error": "RateLimited", "detail": "Too many requests, please retry later"},
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+@app.get("/ready", tags=["ops"])
+def ready():
+    check_readiness()
+    return {"status": "ready"}
+
+
 @app.exception_handler(DatabaseUnavailable)
 def database_error_handler(request: Request, exc: DatabaseUnavailable):
     return JSONResponse(
@@ -96,6 +135,11 @@ def database_error_handler(request: Request, exc: DatabaseUnavailable):
         headers={"Retry-After": str(exc.retry_after)},
     )
 
+
+# Load shedding bọc ngoài cùng: từ chối request thừa trước khi nó tốn tài nguyên nào khác.
+app.add_middleware(LoadShedder, max_in_flight=config.MAX_IN_FLIGHT_REQUESTS,
+                   retry_after=config.OVERLOAD_RETRY_AFTER_SECONDS,
+                   exempt_prefixes=("/health", "/ready", "/payments", "/mock-gateway"))
 
 # Mount frontend sau cùng để không che các route API.
 app.mount(

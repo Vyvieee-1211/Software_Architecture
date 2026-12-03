@@ -26,12 +26,13 @@ wakeup = threading.Event()
 
 class OrderRequestWorker:
     def __init__(self, process_next: Callable[[], bool], threads: int, poll_seconds: float,
-                 signal: threading.Event = wakeup):
+                 signal: threading.Event = wakeup, name: str = "order-worker"):
         self._process_next = process_next
         self._poll = poll_seconds
         self._signal = signal
+        self._name = name
         self._stop = threading.Event()
-        self._threads = [threading.Thread(target=self._run, name=f"order-worker-{i}", daemon=True)
+        self._threads = [threading.Thread(target=self._run, name=f"{name}-{i}", daemon=True)
                          for i in range(threads)]
 
     def start(self) -> None:
@@ -53,7 +54,7 @@ class OrderRequestWorker:
                 while not self._stop.is_set() and self._process_next():
                     pass
             except Exception:  # DB tạm lỗi: ghi log, nghỉ một chu kỳ rồi thử lại
-                logger.warning("order_worker failed", exc_info=True)
+                logger.warning("%s failed", self._name, exc_info=True)
                 self._stop.wait(self._poll)
                 continue
             self._signal.wait(self._poll)

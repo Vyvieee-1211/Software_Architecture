@@ -12,6 +12,7 @@ Idempotency-Key. Lần đầu tạo đơn bình thường; các lần sau với 
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
+from app.services.domain_events import DomainEvent, DomainEvents
 from app.services.errors import (
     Forbidden,
     HoldLimitExceeded,
@@ -42,7 +43,8 @@ def check_sale_window(concert, now: datetime) -> None:
 
 class OrderService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork], clock=_utcnow, execute=None, *,
-                 hold_minutes: float = 12, max_per_order: int = 10, max_held_per_user: int = 10):
+                 hold_minutes: float = 12, max_per_order: int = 10, max_held_per_user: int = 10,
+                 events: DomainEvents | None = None):
         self.uow_factory = uow_factory
         self.clock = clock
         # Infrastructure may inject retries without coupling services to SQLAlchemy.
@@ -50,6 +52,7 @@ class OrderService:
         self.hold_duration = timedelta(minutes=hold_minutes)
         self.max_per_order = max_per_order
         self.max_held_per_user = max_held_per_user
+        self.events = events if events is not None else DomainEvents()
 
     # --- Giữ chỗ -----------------------------------------------------------
 
@@ -76,7 +79,12 @@ class OrderService:
             order, created = self.place_in(uow, user_id, ticket_type_id, quantity, idempotency_key)
             if created:  # trả lại đơn cũ thì không ghi gì, không cần commit
                 uow.commit()
+        if created:
+            self.publish_held(order)
         return order, created
+
+    def publish_held(self, order: OrderData) -> None:
+        self.events.publish(DomainEvent("OrderHeld", order.id, self.clock(), order.quantity))
 
     def place_in(self, uow: UnitOfWork, user_id: int, ticket_type_id: int, quantity: int,
                  idempotency_key: str | None = None):
@@ -157,33 +165,55 @@ class OrderService:
             if order.status != "held":
                 raise InvalidState(f"order already {order.status}")
             # Logic huỷ nằm ở HeldState (State pattern); CancellationService dùng chung.
-            ctx = CancelContext(user_id, self.clock(), timedelta(0), provider="")
-            result = HELD.cancel(ctx, uow, order).order
+            result = HELD.cancel(CancelContext(user_id, self.clock()), uow, order).order
             uow.commit()
         return result
 
     # --- Hết hạn giữ chỗ ---------------------------------------------------
 
-    def expire_holds(self, limit: int = 100) -> int:
-        """Chuyển các đơn giữ chỗ quá hạn sang `expired` và hoàn kho. Trả về số đơn đã xử lý.
+    def expire_holds(self, batch_size: int = 100) -> int:
+        """Chuyển MỌI đơn giữ chỗ đã quá hạn sang `expired` và hoàn kho. Trả về số đơn đã xử lý.
 
-        Mỗi đơn một transaction riêng: một đơn lỗi không chặn các đơn còn lại, và nhiều
-        tiến trình quét cùng lúc cũng an toàn vì chỉ một bên đổi được trạng thái.
+        Xử lý theo lô `batch_size` đơn, mỗi lô một transaction ngắn, lặp đến khi một lô
+        trả về ít hơn `batch_size` (hết đơn quá hạn, hoặc phần còn lại đang bị tiến trình
+        khác khóa). Trước đây mỗi chu kỳ sweeper chỉ xử lý 100 đơn, nên 500 đơn hết hạn
+        cùng lúc phải chờ 5 chu kỳ (~20 giây) mới về kho đủ.
         """
-        order_ids = self.execute(lambda: self._expired_ids(limit))
-        return sum(1 for order_id in order_ids if self.execute(lambda: self._expire(order_id)))
+        total = 0
+        while True:
+            expired = self.execute(lambda: self._expire_batch(batch_size))
+            total += expired
+            if expired < batch_size:
+                return total
 
-    def _expired_ids(self, limit):
+    def _expire_batch(self, limit: int) -> int:
         with self.uow_factory() as uow:
-            return uow.orders.list_expired_ids(self.clock(), limit)
+            expired = uow.orders.expire_overdue(self.clock(), limit)
+            # Hoàn kho theo thứ tự hạng vé tăng dần: hai sweeper (hai tiến trình) cùng khóa
+            # các dòng ticket_types theo một thứ tự nên không deadlock lẫn nhau.
+            for order in sorted(expired, key=lambda o: (o.ticket_type_id, o.id)):
+                release_hold(uow, order)
+            expired_orders = [(order.id, order.quantity) for order in expired]
+            uow.commit()
+        for order_id, quantity in expired_orders:
+            self._publish_expired(order_id, quantity)
+        return len(expired_orders)
 
     def _expire(self, order_id) -> bool:
+        """Hết hạn MỘT đơn (dùng khi đọc thấy đơn đã quá hạn). An toàn khi chạy đua với
+        sweeper/thanh toán/hủy vì UPDATE có điều kiện chỉ để một bên thắng."""
         with self.uow_factory() as uow:
             if not uow.orders.mark_expired(order_id, self.clock()):
                 return False  # vừa được thanh toán / hủy / tiến trình khác xử lý
-            release_hold(uow, uow.orders.get_by_id(order_id))
+            order = uow.orders.get_by_id(order_id)
+            release_hold(uow, order)
+            quantity = order.quantity
             uow.commit()
+        self._publish_expired(order_id, quantity)
         return True
+
+    def _publish_expired(self, order_id: int, quantity: int) -> None:
+        self.events.publish(DomainEvent("HoldExpired", order_id, self.clock(), quantity))
 
     # --- Tra cứu -----------------------------------------------------------
 
@@ -199,7 +229,14 @@ class OrderService:
 
     def _get_order(self, user_id, order_id):
         with self.uow_factory() as uow:
-            return OrderData.from_order(self._owned_order(uow, user_id, order_id))
+            order = OrderData.from_order(self._owned_order(uow, user_id, order_id))
+        if order.status == "held" and order.expires_at <= self.clock():
+            # Hết hạn lười: không chờ chu kỳ sweeper kế tiếp. Dù _expire thắng hay thua cuộc
+            # đua (vd. webhook vừa chốt thanh toán), đọc lại để trả đúng trạng thái trong DB.
+            self._expire(order_id)
+            with self.uow_factory() as uow:
+                order = OrderData.from_order(self._owned_order(uow, user_id, order_id))
+        return order
 
     def list_tickets(self, user_id: int, order_id: int):
         """Các vé của đơn. Mã QR chỉ có khi đơn đã thanh toán."""

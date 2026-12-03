@@ -19,6 +19,9 @@ const drafts = new Map();
 // đặt lại cùng hạng vé + số lượng không tạo thêm đơn.
 let pendingBooking = null;
 const BOOKING_RETRIES = 2;
+// Virtual Waiting Room của concert đang xem: trạng thái lần hỏi gần nhất (vị trí / thẻ vào cửa).
+let waitingRoom = null;
+let waitingTimer = null;
 
 // Khớp với cấu hình mặc định của server (HOLD_MINUTES, REFUND_CUTOFF_HOURS). Chỉ dùng để
 // hiển thị: hạn giữ chỗ thật lấy từ `expires_at`, và server luôn là bên kiểm tra cuối cùng.
@@ -35,6 +38,14 @@ const ORDER_STATUS = {
 };
 // Trang chi tiết đơn đang mở: { order, ticket, tickets, qrUrls, watching }.
 let orderView = null;
+// Các cổng thanh toán đang bật (GET /payments/providers), cổng mặc định đứng đầu; null = chưa tải.
+let paymentProviders = null;
+// Cổng khách đã chọn trên trang đơn (giữ lại khi trang vẽ lại).
+let chosenProvider = null;
+const PROVIDER_INFO = {
+  vnpay: ['VNPay', 'Thẻ ATM nội địa, Visa/Mastercard, QR ngân hàng'],
+  mock: ['Cổng giả lập', 'Dùng khi phát triển, không trừ tiền thật'],
+};
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(value));
@@ -108,6 +119,7 @@ function empty(title, description, action = '') {
 async function renderRoute() {
   const version = ++pageVersion;
   detail = null;
+  clearWaitingRoom();
   closeOrderView();
   if (!mutationBusy) dialog.close();
   const route = path();
@@ -250,10 +262,83 @@ async function renderDetail(version, id) {
   detail = { concert, tickets, selectedId: selected?.id };
   document.title = `${eventTitle(concert)} — HIT THE VIBE`;
   main.innerHTML = `<section class="detail-art-banner"><div class="container"><a class="back-link" href="#/concerts">← Tất cả concert</a><div class="detail-banner-title"><p class="eyebrow">HIT THE VIBE / LIVE CONCERT</p><h1>${escape(eventTitle(concert))}</h1><span>${escape(eventArtist(concert))}</span></div><span class="detail-banner-stamp" aria-hidden="true">LIVE<br>EXPERIENCE ↗</span></div></section>
-    <div class="container detail-page"><div class="detail-grid"><div class="event-information"><section class="detail-heading"><p class="eyebrow">THÔNG TIN SỰ KIỆN</p>${saleBadge(concert)}<h2>${escape(eventTitle(concert))}</h2><div class="event-info-grid"><div><span>Nghệ sĩ</span><strong>${escape(eventArtist(concert))}</strong></div><div><span>Thời gian</span><strong>${escape(dateText(concert.start_time))}</strong></div><div><span>Địa điểm</span><strong>${escape(eventVenue(concert))}</strong></div><div><span>Thời gian mở bán</span><strong>${escape(dateText(concert.sale_open_time))}</strong></div></div></section><section class="event-about"><h2>Về sự kiện</h2><p>Thông tin giới thiệu chi tiết sẽ được cập nhật. Bạn có thể xem nghệ sĩ, thời gian và địa điểm diễn ở trên, chọn hạng vé và xác nhận đơn vé tại đây.</p>${poster(concert, 'detail-poster')}<p class="artwork-caption">HIT THE VIBE / Minh họa không khí đêm nhạc.</p></section><section class="booking-guide"><p class="eyebrow">TRƯỚC KHI ĐẶT VÉ</p><h2>Sẵn sàng cho đêm nhạc.</h2><ol><li>Chọn một hạng vé và số lượng (tối đa 10 vé mỗi lần).</li><li>Bấm “Đặt vé & thanh toán”: vé được giữ riêng cho bạn trong 12 phút và bạn được chuyển ngay tới cổng thanh toán.</li><li>Hoàn tất thanh toán trước khi hết giờ, nếu không vé tự động được trả lại kho.</li><li>Nhận vé kèm mã QR trong mục “Vé của tôi”.</li></ol></section></div>
-      <aside class="booking-panel" aria-labelledby="booking-title"><div class="booking-panel-header"><span class="eyebrow">YOUR TICKET TO THE MOMENT</span><h2 id="booking-title">Chọn vé của bạn</h2><p>Tối đa 10 vé mỗi lần · Giữ chỗ 12 phút để thanh toán</p></div><div id="sale-notice">${!isOpen(concert) ? `<div class="notice notice-info">Vé mở bán lúc ${escape(dateText(concert.sale_open_time))} (giờ Việt Nam).</div>` : ''}</div><div class="ticket-list" role="radiogroup" aria-label="Chọn hạng vé">${tickets.length ? tickets.map((ticket) => `<div class="ticket-option ${selected?.id === ticket.id ? 'is-selected' : ''}"><label class="ticket-option-label"><input type="radio" name="ticket" value="${ticket.id}" ${selected?.id === ticket.id ? 'checked' : ''} ${ticket.remaining <= 0 ? 'disabled' : ''}><span class="ticket-copy"><strong>${escape(ticket.name)}</strong><span class="ticket-stock">${ticket.remaining > 0 ? `Còn ${ticket.remaining.toLocaleString('vi-VN')} vé` : 'Đã hết vé'}</span></span></label><div class="ticket-option-bottom"><span class="ticket-price">${money(ticket.price)}</span>${rowQuantity(ticket, selected?.id, quantity)}</div></div>`).join('') : empty('Chưa có hạng vé', 'Thông tin vé sẽ được cập nhật sau.')}</div><div class="booking-summary"><div class="summary-row"><span>Hạng vé</span><strong id="summary-ticket"></strong></div><div class="summary-row"><span>Đơn giá</span><strong id="summary-price"></strong></div><div class="selected-quantity"><label for="quantity">Số lượng đã chọn</label><div class="quantity-control"><button type="button" data-action="decrease" aria-label="Giảm số lượng">−</button><input id="quantity" type="number" min="1" max="10" step="1" value="${quantity}" inputmode="numeric" aria-describedby="quantity-error"><button type="button" data-action="increase" aria-label="Tăng số lượng">+</button></div></div><p class="form-error" id="quantity-error" hidden></p><div class="summary-total"><span>Tổng tiền</span><strong id="summary-total"></strong></div><button id="book-button" class="button button-primary button-full" data-action="book" type="button"></button><p class="form-error" id="book-error" role="alert" hidden></p><p class="booking-footnote">Vé được giữ cho bạn 12 phút trong lúc thanh toán. Quá thời gian, vé tự động được trả lại kho.</p></div></aside>
+    <div class="container detail-page"><div class="detail-grid"><div class="event-information"><section class="detail-heading"><p class="eyebrow">THÔNG TIN SỰ KIỆN</p>${saleBadge(concert)}<h2>${escape(eventTitle(concert))}</h2><div class="event-info-grid"><div><span>Nghệ sĩ</span><strong>${escape(eventArtist(concert))}</strong></div><div><span>Thời gian</span><strong>${escape(dateText(concert.start_time))}</strong></div><div><span>Địa điểm</span><strong>${escape(eventVenue(concert))}</strong></div><div><span>Thời gian mở bán</span><strong>${escape(dateText(concert.sale_open_time))}</strong></div></div></section><section class="event-about"><h2>Về sự kiện</h2><p>Thông tin giới thiệu chi tiết sẽ được cập nhật. Bạn có thể xem nghệ sĩ, thời gian và địa điểm diễn ở trên, chọn hạng vé và xác nhận đơn vé tại đây.</p>${poster(concert, 'detail-poster')}<p class="artwork-caption">HIT THE VIBE / Minh họa không khí đêm nhạc.</p></section><section class="booking-guide"><p class="eyebrow">TRƯỚC KHI ĐẶT VÉ</p><h2>Sẵn sàng cho đêm nhạc.</h2><ol><li>Chọn một hạng vé và số lượng phù hợp.</li><li>Kiểm tra tổng tiền trước khi xác nhận.</li><li>Quản lý vé đã đặt trong mục “Vé của tôi”.</li></ol></section></div>
+      <aside class="booking-panel" aria-labelledby="booking-title"><div class="booking-panel-header"><span class="eyebrow">YOUR TICKET TO THE MOMENT</span><h2 id="booking-title">Chọn vé của bạn</h2><p>Tối đa 10 vé mỗi lần · Giữ chỗ 12 phút để thanh toán</p></div><div id="sale-notice">${!isOpen(concert) ? `<div class="notice notice-info">Vé mở bán lúc ${escape(dateText(concert.sale_open_time))} (giờ Việt Nam).</div>` : ''}</div><div id="waiting-room" aria-live="polite"></div><div class="ticket-list" role="radiogroup" aria-label="Chọn hạng vé">${tickets.length ? tickets.map((ticket) => `<div class="ticket-option ${selected?.id === ticket.id ? 'is-selected' : ''}"><label class="ticket-option-label"><input type="radio" name="ticket" value="${ticket.id}" ${selected?.id === ticket.id ? 'checked' : ''} ${ticket.remaining <= 0 ? 'disabled' : ''}><span class="ticket-copy"><strong>${escape(ticket.name)}</strong><span class="ticket-stock">${ticket.remaining > 0 ? `Còn ${ticket.remaining.toLocaleString('vi-VN')} vé` : 'Đã hết vé'}</span></span></label><div class="ticket-option-bottom"><span class="ticket-price">${money(ticket.price)}</span>${rowQuantity(ticket, selected?.id, quantity)}</div></div>`).join('') : empty('Chưa có hạng vé', 'Thông tin vé sẽ được cập nhật sau.')}</div><div class="booking-summary"><div class="summary-row"><span>Hạng vé</span><strong id="summary-ticket"></strong></div><div class="summary-row"><span>Đơn giá</span><strong id="summary-price"></strong></div><div class="selected-quantity"><label for="quantity">Số lượng đã chọn</label><div class="quantity-control"><button type="button" data-action="decrease" aria-label="Giảm số lượng">−</button><input id="quantity" type="number" min="1" max="10" step="1" value="${quantity}" inputmode="numeric" aria-describedby="quantity-error"><button type="button" data-action="increase" aria-label="Tăng số lượng">+</button></div></div><p class="form-error" id="quantity-error" hidden></p><div class="summary-total"><span>Tổng tiền</span><strong id="summary-total"></strong></div><button id="book-button" class="button button-primary button-full" data-action="book" type="button"></button><p class="form-error" id="book-error" role="alert" hidden></p><p class="booking-footnote">Vé được giữ cho bạn 12 phút trong lúc thanh toán. Quá thời gian, vé tự động được trả lại kho.</p></div></aside>
     </div></div>`;
   syncBooking();
+  if (getSession()) syncWaitingRoom(id, version);
+}
+
+// --- Virtual Waiting Room ------------------------------------------------------
+// Trong đợt mở bán, server chỉ nhận đặt vé từ người đã tới lượt (có thẻ vào cửa).
+// Trang tự vào hàng, hỏi lại vị trí theo nhịp server gợi ý, và mở nút đặt vé khi tới lượt.
+
+function clearWaitingRoom() {
+  clearTimeout(waitingTimer);
+  waitingTimer = null;
+  waitingRoom = null;
+}
+
+const waitingRoomBlocks = () => Boolean(waitingRoom && waitingRoom.concertId === detail?.concert.id
+  && !['inactive', 'admitted'].includes(waitingRoom.status));
+
+async function syncWaitingRoom(concertId, version) {
+  clearTimeout(waitingTimer);
+  let state;
+  try {
+    state = await api.joinWaitingRoom(concertId);
+  } catch (error) {
+    // Mất mạng, quá tải hoặc bị giới hạn tốc độ: giữ trạng thái đang có và hỏi lại sau.
+    if (version === pageVersion) waitingTimer = setTimeout(() => syncWaitingRoom(concertId, version), 5000);
+    return;
+  }
+  if (version !== pageVersion || detail?.concert.id !== concertId) return;
+  waitingRoom = { concertId, ...state };
+  renderWaitingRoom();
+  syncBooking();
+  if (state.status === 'waiting' || state.status === 'not_open') {
+    const seconds = state.status === 'waiting'
+      ? state.estimated_wait_seconds / 4
+      : (date(state.opens_at).getTime() - Date.now()) / 1000;
+    waitingTimer = setTimeout(() => syncWaitingRoom(concertId, version), Math.min(15, Math.max(2, seconds || 2)) * 1000);
+  } else if (state.status === 'admitted') {
+    // Đếm ngược thời hạn thẻ vào cửa; hết hạn thì khóa nút đặt vé và mời xếp hàng lại.
+    const tick = () => {
+      if (version !== pageVersion) return;
+      if (date(waitingRoom.pass_expires_at).getTime() <= Date.now()) {
+        waitingRoom.status = 'expired';
+        renderWaitingRoom();
+        syncBooking();
+        return;
+      }
+      renderWaitingRoom();
+      waitingTimer = setTimeout(tick, 1000);
+    };
+    tick();
+  }
+}
+
+function renderWaitingRoom() {
+  const box = document.querySelector('#waiting-room');
+  if (!box) return;
+  const state = waitingRoom;
+  if (!state || state.status === 'inactive' || state.status === 'not_joined') {
+    box.innerHTML = '';
+    return;
+  }
+  if (state.status === 'not_open') {
+    box.innerHTML = `<div class="notice notice-info">Hàng chờ mua vé mở lúc ${escape(dateText(state.opens_at))}. Hãy giữ trang này mở, bạn sẽ được xếp hàng tự động.</div>`;
+  } else if (state.status === 'waiting') {
+    const minutes = Math.ceil((state.estimated_wait_seconds || 0) / 60);
+    const wait = minutes <= 1 ? 'dưới 1 phút' : `khoảng ${minutes.toLocaleString('vi-VN')} phút`;
+    box.innerHTML = `<div class="notice notice-info"><span><strong>Bạn đang trong hàng chờ · vị trí ${Number(state.position).toLocaleString('vi-VN')}</strong><br>Ước tính còn ${wait}. Giữ trang này mở, trang sẽ tự cập nhật; tải lại trang không làm mất chỗ.</span></div>`;
+  } else if (state.status === 'admitted') {
+    const left = Math.max(0, Math.floor((date(state.pass_expires_at).getTime() - Date.now()) / 1000));
+    const clock = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    box.innerHTML = `<div class="notice notice-success"><span><strong>Đến lượt bạn!</strong> Còn ${clock} để đặt vé.</span></div>`;
+  } else if (state.status === 'expired') {
+    box.innerHTML = '<div class="notice notice-error"><span>Lượt đặt vé của bạn đã hết hạn.</span><button class="button button-secondary button-small" data-action="rejoin-waiting-room" type="button">Xếp hàng lại</button></div>';
+  }
 }
 
 function syncBooking() {
@@ -277,8 +362,10 @@ function syncBooking() {
   badge.textContent = open ? 'Đang mở bán' : 'Sắp mở bán';
   badge.className = `badge ${open ? 'badge-success' : 'badge-muted'}`;
   const button = document.querySelector('#book-button');
-  button.disabled = !valid || !open || !ticket;
-  button.textContent = !open ? 'Chưa đến thời gian mở bán' : !ticket ? 'Chưa có vé khả dụng' : getSession() ? 'Đặt vé & thanh toán ↗' : 'Đăng nhập để đặt vé ↗';
+  const queued = waitingRoomBlocks();
+  const queueText = { waiting: `Đang xếp hàng · vị trí ${waitingRoom?.position ?? ''}`, not_open: 'Chờ mở hàng chờ', expired: 'Hết lượt · hãy xếp hàng lại' }[waitingRoom?.status] || 'Đang vào hàng chờ…';
+  button.disabled = !valid || !open || !ticket || queued;
+  button.textContent = !open ? 'Chưa đến thời gian mở bán' : !ticket ? 'Chưa có vé khả dụng' : !getSession() ? 'Đăng nhập để đặt vé ↗' : queued ? queueText : 'Đặt vé & thanh toán ↗';
   document.querySelector('[data-action="decrease"]').disabled = !ticket || quantity <= 1;
   document.querySelector('[data-action="increase"]').disabled = !ticket || quantity >= max;
   document.querySelectorAll('.ticket-option').forEach((row) => {
@@ -412,15 +499,42 @@ function renderOrderList() {
   }).join('')}</div>` : empty(orderData.length ? 'Không có đơn ở trạng thái này' : 'Bạn chưa có đơn vé nào', 'Một đêm nhạc đáng nhớ đang chờ bạn.', '<a class="button button-primary" href="#/">Khám phá concert</a>');
 }
 
-// --- Trang chi tiết đơn: Chọn vé → Giữ chỗ (12 phút) → Thanh toán → Xuất vé QR / Hoàn kho ---
+// --- Trang chi tiết đơn: giữ chỗ (12 phút) → thanh toán → vé QR, hoặc hoàn kho ---
 
 function closeOrderView() {
   orderView?.qrUrls.forEach((url) => URL.revokeObjectURL(url));
   orderView = null;
 }
 
+// Tải một lần danh sách cổng; lỗi thì coi như chỉ có cổng mặc định (server tự chọn).
+async function loadPaymentProviders() {
+  if (paymentProviders) return paymentProviders;
+  try {
+    paymentProviders = (await api.paymentProviders()).providers;
+  } catch {
+    return [];
+  }
+  return paymentProviders;
+}
+
+function selectedProvider() {
+  const providers = paymentProviders || [];
+  return providers.includes(chosenProvider) ? chosenProvider : providers[0];
+}
+
+// Chọn cổng thanh toán: chỉ hiện khi bật từ hai cổng trở lên.
+function providerPicker() {
+  const providers = paymentProviders || [];
+  if (providers.length < 2) return '';
+  const current = selectedProvider();
+  return `<fieldset class="provider-picker"><legend>Chọn cổng thanh toán</legend>${providers.map((name) => {
+    const [label, note] = PROVIDER_INFO[name] || [name, ''];
+    return `<label class="provider-option provider-${escape(name)}"><input type="radio" name="payment-provider" value="${escape(name)}" ${name === current ? 'checked' : ''}><span class="provider-logo" aria-hidden="true">${escape(label.slice(0, 5))}</span><span class="provider-copy"><strong>${escape(label)}</strong><span>${escape(note)}</span></span></label>`;
+  }).join('')}</fieldset>`;
+}
+
 async function renderOrderDetail(version, id) {
-  const [order, { lookup }] = await Promise.all([api.order(id), loadTicketLookup()]);
+  const [order, { lookup }] = await Promise.all([api.order(id), loadTicketLookup(), loadPaymentProviders()]);
   if (version !== pageVersion) return;
   orderView = { order, ticket: lookup.get(order.ticket_type_id) || null, tickets: null, qrUrls: [], watching: false, expiredShown: false, version };
   paintOrderView();
@@ -430,40 +544,20 @@ async function renderOrderDetail(version, id) {
   if (order.status === 'held') watchOrder(version);
 }
 
-function orderSteps(order) {
-  const outcome = {
-    paid: ['Đã xuất vé QR', 'done'],
-    failed: ['Đã hoàn kho', 'stopped'],
-    expired: ['Đã hoàn kho', 'stopped'],
-    cancelled: ['Đã hoàn kho', 'stopped'],
-    refunded: ['Đã hoàn tiền & hoàn kho', 'stopped'],
-  }[order.status];
-  const paymentState = order.status === 'held' ? 'current'
-    : order.status === 'paid' || order.status === 'refunded' ? 'done'
-      : order.status === 'failed' ? 'stopped' : 'todo';
-  const steps = [
-    ['Chọn vé', `${order.quantity} vé · tối đa 10`, 'done'],
-    ['Giữ chỗ', `Khoá ${HOLD_MINUTES} phút`, 'done'],
-    ['Thanh toán', 'Cổng thanh toán bên thứ 3', paymentState],
-    ['Xuất vé / Hoàn kho', outcome ? outcome[0] : 'Chờ kết quả thanh toán', outcome ? outcome[1] : 'todo'],
-  ];
-  return `<ol class="order-steps" aria-label="Tiến trình đơn vé">${steps.map(([title, note, state], index) => `<li class="order-step step-${state}" ${state === 'current' ? 'aria-current="step"' : ''}><span class="step-index" aria-hidden="true">${state === 'done' ? '✓' : state === 'stopped' ? '×' : index + 1}</span><span class="step-copy"><strong>${escape(title)}</strong><span>${escape(note)}</span></span></li>`).join('')}</ol>`;
-}
-
 function orderPanel(order, concert) {
   const total = money(order.total_amount);
   const again = concert ? `<a class="button button-secondary" href="#/concerts/${concert.id}">Đặt lại vé</a>` : '';
   if (order.status === 'held') {
     if (!holdActive(order)) {
-      return `<p class="eyebrow">GIỮ CHỖ</p><h2>Hết thời gian giữ chỗ</h2><p>Vé đang được trả lại kho. Trang sẽ tự cập nhật trong giây lát.</p>`;
+      return statusHead('⌛', 'Hết thời gian giữ chỗ', 'Vé đang được trả lại kho. Trang sẽ tự cập nhật trong giây lát.');
     }
-    return `<p class="eyebrow">VÉ ĐANG ĐƯỢC GIỮ CHO BẠN</p>${countdown(order, 'countdown-large')}<p>Số vé này đã được trừ tạm khỏi kho và khoá riêng cho bạn. Hoàn tất thanh toán trước khi hết giờ; quá hạn, vé sẽ tự động được trả lại kho. Nếu bạn vừa thanh toán xong, trang sẽ tự cập nhật khi cổng thanh toán báo kết quả.</p><div class="order-panel-actions">${orderActions(order, concert, true)}</div>`;
+    return `<div class="pay-box"><div class="pay-box-copy"><p class="eyebrow">VÉ ĐANG ĐƯỢC GIỮ CHO BẠN</p><h2>Hoàn tất thanh toán</h2><p>Vé đã được khoá riêng cho bạn. Quá thời gian, vé tự động trả lại kho. Vừa thanh toán xong? Trang sẽ tự cập nhật khi cổng báo kết quả.</p></div><div class="pay-box-timer"><span>Thời gian còn lại</span>${countdown(order, 'countdown-large')}</div></div>${providerPicker()}<div class="order-panel-actions">${orderActions(order, concert, true)}</div>`;
   }
   if (order.status === 'paid') {
     const refund = refundOpen(order, concert)
       ? `<div class="order-panel-actions">${orderActions(order, concert, true)}</div><p class="field-hint">Huỷ vé được hoàn toàn bộ tiền nếu còn cách giờ diễn ít nhất ${REFUND_CUTOFF_HOURS} giờ.</p>`
       : `<p class="field-hint">Đã quá hạn huỷ vé: chỉ huỷ và hoàn tiền được trước giờ diễn ít nhất ${REFUND_CUTOFF_HOURS} giờ.</p>`;
-    return `<p class="eyebrow">ĐÃ CHỐT ĐƠN</p><h2>Thanh toán thành công</h2><p>Đã thanh toán <strong>${total}</strong> lúc ${escape(dateText(order.paid_at))}. Vé và mã QR ở bên dưới — xuất trình mã QR khi vào cổng.</p>${refund}`;
+    return `${statusHead('✓', 'Thanh toán thành công', `Đã thanh toán <strong>${total}</strong> lúc ${escape(dateText(order.paid_at))}. Xuất trình mã QR bên dưới khi vào cổng.`)}${refund}`;
   }
   const outcomes = {
     failed: ['Thanh toán không thành công', 'Cổng thanh toán báo giao dịch không thành công. Vé đã được hoàn về kho và bạn không bị trừ tiền.'],
@@ -472,7 +566,13 @@ function orderPanel(order, concert) {
     refunded: ['Đã huỷ vé và hoàn tiền', `${total} được hoàn về phương thức thanh toán ban đầu. Mã QR của các vé đã bị vô hiệu và vé đã được trả lại kho.`],
   };
   const [title, text] = outcomes[order.status] || ['Trạng thái đơn', order.status];
-  return `<p class="eyebrow">KẾT QUẢ</p><h2>${escape(title)}</h2><p>${escape(text)}</p><div class="order-panel-actions">${again}</div>`;
+  const icon = order.status === 'refunded' ? '↺' : '×';
+  return `${statusHead(icon, title, escape(text))}${again ? `<div class="order-panel-actions">${again}</div>` : ''}`;
+}
+
+// Dòng tiêu đề trạng thái: biểu tượng tròn + tiêu đề + mô tả (`html` đã được escape sẵn).
+function statusHead(icon, title, html) {
+  return `<div class="status-head"><span class="status-icon" aria-hidden="true">${icon}</span><div><h2>${escape(title)}</h2><p>${html}</p></div></div>`;
 }
 
 function ticketCards() {
@@ -480,7 +580,9 @@ function ticketCards() {
   if (tickets === null) return '<div class="loading-state" role="status"><span class="spinner" aria-hidden="true"></span><p>Đang tải vé…</p></div>';
   if (tickets instanceof Error) return `<div class="notice notice-error">${escape(tickets.message)} <button class="button button-link button-small" data-action="reload-tickets">Thử lại</button></div>`;
   if (!tickets.length) return empty('Chưa có vé', 'Vé của đơn này chưa được xuất.');
-  return `<div class="ticket-grid">${tickets.map((ticket, index) => `<article class="ticket-card"><div class="ticket-card-qr">${ticket.qrUrl ? `<img src="${ticket.qrUrl}" alt="Mã QR vé ghế ${escape(ticket.seat_no)}" width="168" height="168">` : '<span>Chưa tải được mã QR</span>'}</div><div class="ticket-card-info"><span class="order-number">VÉ ${index + 1}/${tickets.length}</span><span>Số ghế</span><strong>${escape(ticket.seat_no)}</strong><code title="Nội dung mã QR">${escape(ticket.qr_code || '')}</code></div></article>`).join('')}</div>`;
+  const { ticket: type } = orderView;
+  const concert = type?.concert;
+  return `<div class="ticket-grid">${tickets.map((ticket, index) => `<article class="ticket-card"><div class="ticket-card-info"><span class="ticket-card-count">VÉ ${index + 1}/${tickets.length}</span><strong class="ticket-card-name">${escape(concert?.name || 'Vé concert')}</strong>${concert ? `<span class="ticket-card-meta">${escape(dateText(concert.start_time))}</span><span class="ticket-card-meta">${escape(eventVenue(concert))}</span>` : ''}<dl class="ticket-card-facts"><div><dt>Hạng vé</dt><dd>${escape(type?.name || `#${orderView.order.ticket_type_id}`)}</dd></div><div><dt>Số ghế</dt><dd>${escape(ticket.seat_no)}</dd></div></dl></div><div class="ticket-card-qr">${ticket.qrUrl ? `<img src="${ticket.qrUrl}" alt="Mã QR vé ghế ${escape(ticket.seat_no)}" width="160" height="160">` : `<span>Chưa tải được mã QR</span><button class="button button-link button-small" data-action="reload-tickets">Thử lại</button>`}<code title="Nội dung mã QR">${escape(ticket.qr_code || '')}</code></div></article>`).join('')}</div>`;
 }
 
 function paintOrderView() {
@@ -492,12 +594,12 @@ function paintOrderView() {
     ['Hạng vé', ticket?.name || `#${order.ticket_type_id}`],
     ['Số lượng', `${order.quantity} vé`],
     ['Đơn giá', money(order.unit_price)],
-    ['Tổng tiền', money(order.total_amount)],
     ['Thời điểm giữ chỗ', dateText(order.created_at)],
     ...(order.status === 'held' ? [['Giữ chỗ đến', dateText(order.expires_at, { second: '2-digit' })]] : []),
-    ...(concert ? [['Thời gian diễn', dateText(concert.start_time)], ['Địa điểm', eventVenue(concert)]] : []),
+    ...(order.paid_at ? [['Thanh toán lúc', dateText(order.paid_at)]] : []),
   ];
-  main.innerHTML = `<div class="container order-page"><a class="order-back" href="#/my-orders">← Vé của tôi</a><div class="page-heading order-page-heading"><p class="eyebrow">ĐƠN #${order.id}</p><h1>${escape(concert?.name || `Hạng vé #${order.ticket_type_id}`)}</h1>${statusBadge(order.status)}</div>${orderSteps(order)}<div class="order-page-grid"><section class="panel order-summary" aria-labelledby="order-summary-title"><h2 id="order-summary-title">Chi tiết đơn</h2><div class="order-details">${details.map(([label, value]) => `<p><span>${escape(label)}</span><strong>${escape(value)}</strong></p>`).join('')}</div></section><section class="panel order-panel order-panel-${escape(order.status)}" aria-live="polite">${orderPanel(order, concert)}</section></div>${order.status === 'paid' ? `<section class="order-tickets" aria-labelledby="tickets-title"><h2 id="tickets-title">Vé của bạn</h2><div id="ticket-results">${ticketCards()}</div></section>` : ''}</div>`;
+  const meta = concert ? `<p class="order-page-meta">${escape(dateText(concert.start_time))} · ${escape(eventVenue(concert))}</p>` : '';
+  main.innerHTML = `<div class="container order-page"><a class="order-back" href="#/my-orders">← Vé của tôi</a><header class="order-page-heading"><div class="order-page-tags"><span class="eyebrow">ĐƠN #${order.id}</span>${statusBadge(order.status)}</div><h1>${escape(concert?.name || `Hạng vé #${order.ticket_type_id}`)}</h1>${meta}</header><div class="order-layout"><div class="order-main"><section class="panel order-panel order-panel-${escape(order.status)}" aria-live="polite">${orderPanel(order, concert)}</section>${order.status === 'paid' ? `<section class="order-tickets" aria-labelledby="tickets-title"><h2 id="tickets-title">Vé của bạn</h2><div id="ticket-results">${ticketCards()}</div></section>` : ''}</div><aside class="panel order-summary" aria-labelledby="order-summary-title"><h2 id="order-summary-title">Chi tiết đơn</h2><dl class="summary-list">${details.map(([label, value]) => `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl><div class="summary-total-row"><span>Tổng tiền</span><strong>${money(order.total_amount)}</strong></div></aside></div></div>`;
 }
 
 async function loadOrderTickets(version) {
@@ -601,12 +703,24 @@ function goToGateway(payment) {
 function payOrder(id) {
   const { order } = findOrder(id);
   if (!order || !holdActive(order) || mutationBusy) return;
+  if (paymentProviders === null) { // trang "Vé của tôi" chưa tải danh sách cổng
+    loadPaymentProviders().then((list) => {
+      if (paymentProviders === null) paymentProviders = list;
+      payOrder(id);
+    });
+    return;
+  }
+  // Nhiều cổng: khách chọn cổng trên trang đơn trước đã.
+  if ((paymentProviders || []).length > 1 && orderView?.order.id !== id) {
+    navigate(`/orders/${id}`);
+    return;
+  }
   mutationBusy = true;
   document.querySelectorAll(`[data-action="pay-order"][data-id="${id}"]`).forEach((button) => {
     button.disabled = true;
     button.textContent = 'Đang chuyển tới cổng thanh toán…';
   });
-  api.payOrder(id).then(goToGateway).catch(async (error) => {
+  api.payOrder(id, selectedProvider()).then(goToGateway).catch(async (error) => {
     mutationBusy = false;
     showNotice(error.message, 'error');
     await renderRoute();
@@ -663,7 +777,8 @@ async function bookTicket() {
     let orderRequest;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        orderRequest = await api.createOrder({ ticket_type_id: ticket.id, quantity }, key);
+        const pass = waitingRoom?.concertId === concert.id && waitingRoom.status === 'admitted' ? waitingRoom.pass_token : undefined;
+        orderRequest = await api.createOrder({ ticket_type_id: ticket.id, quantity }, key, pass);
         break;
       } catch (error) {
         // Retry an toàn vì dùng lại cùng khoá: server trả lại đúng yêu cầu đã xếp hàng.
@@ -679,7 +794,7 @@ async function bookTicket() {
     mutationBusy = false;
     // Lỗi mạng hoặc yêu cầu còn đang chờ xử lý: GIỮ pendingBooking để lần bấm lại dùng cùng
     // khoá (server trả lại đúng yêu cầu cũ). Lỗi khác là kết quả chắc chắn nên lần sau dùng khoá mới.
-    const unresolved = error.code === 'NetworkError' || error.code === 'OrderPending';
+    const unresolved = error.code === 'NetworkError' || error.code === 'OrderPending' || error.status === 503;
     if (!unresolved && pendingBooking?.key === key) pendingBooking = null;
     if (error.code === 'OrderPending') {
       navigate('/my-orders');
@@ -687,6 +802,11 @@ async function bookTicket() {
     } else if (error.code === 'SoldOut' || error.code === 'SaleNotOpen') {
       await renderRoute(); // tải lại số vé còn
       showBookError(error.message);
+    } else if (error.code === 'WaitingRoomRequired') {
+      // Thẻ vào cửa thiếu hoặc đã hết hạn: quay lại hàng chờ.
+      if (detail) syncBooking();
+      showBookError(error.message);
+      if (detail?.concert.id === concert.id) syncWaitingRoom(concert.id, pageVersion);
     } else {
       if (detail) syncBooking();
       showBookError(error.code === 'NetworkError'
@@ -696,7 +816,14 @@ async function bookTicket() {
     return;
   }
 
-  // Đã giữ chỗ: tạo giao dịch và chuyển ngay tới cổng thanh toán.
+  // Bật nhiều cổng: đưa khách tới trang đơn để chọn cổng thanh toán.
+  if ((await loadPaymentProviders()).length > 1) {
+    mutationBusy = false;
+    navigate(`/orders/${order.id}`);
+    showNotice(`Đã giữ chỗ đơn #${order.id}. Chọn cổng thanh toán để hoàn tất trong ${HOLD_MINUTES} phút.`, 'success');
+    return;
+  }
+  // Một cổng: tạo giao dịch và chuyển ngay tới cổng thanh toán.
   button.textContent = 'Đang chuyển tới cổng thanh toán…';
   try {
     goToGateway(await api.payOrder(order.id));
@@ -881,6 +1008,7 @@ document.addEventListener('click', (event) => {
     }
   }
   if (action === 'book') bookTicket();
+  if (action === 'rejoin-waiting-room' && detail) syncWaitingRoom(detail.concert.id, pageVersion);
   if (action === 'cancel-order') cancelOrder(Number(button.dataset.id));
   if (action === 'pay-order') payOrder(Number(button.dataset.id));
   if (action === 'reload-tickets' && orderView) {
@@ -906,6 +1034,7 @@ document.addEventListener('input', (event) => {
   }
 });
 document.addEventListener('change', (event) => {
+  if (event.target.name === 'payment-provider') chosenProvider = event.target.value;
   if (event.target.dataset.ticketQuantity) syncBooking();
   if (event.target.id === 'sale-filter' || event.target.id === 'venue-filter') renderConcertList();
   if (event.target.id === 'order-filter') renderOrderList();
