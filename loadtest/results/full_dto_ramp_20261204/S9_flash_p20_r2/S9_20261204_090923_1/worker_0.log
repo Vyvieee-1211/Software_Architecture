@@ -1,0 +1,6 @@
+[2026-12-04 09:09:28,759] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 09:09:29,854] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: flash | concert 1 | hạng vé 1
+[2026-12-04 09:12:07,367] LAPTOP-MH74U0DH/INFO/locust.runners: Got quit message from master, shutting down...
+[2026-12-04 09:12:17,582] LAPTOP-MH74U0DH/INFO/locust.runners: Not all users finished their tasks & terminated in 10.0 seconds. Stopping them...
+[2026-12-04 09:12:17,621] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'SoldOut': 96, 'flash_quantity': 147, 'held': 58, 'http_0': 596, 'queued': 154}
+[2026-12-04 09:12:17,624] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 0)

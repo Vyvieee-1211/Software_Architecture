@@ -1,0 +1,65 @@
+{
+  "scenario": "S5",
+  "status": "FAIL",
+  "http_requests": 17570,
+  "http_failures": 1055,
+  "failure_ratio": 0.06004553215708594,
+  "counters": {
+    "http_0": 1043,
+    "queued": 2346,
+    "verify_fail": 370,
+    "replayed": 4171,
+    "verify_ok": 1976,
+    "cancel_cancelled": 2107
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 4349,
+      "p50_ms": 4453.104500000336,
+      "p95_ms": 7244.607599999654,
+      "p99_ms": 8416.10000000037
+    },
+    "POST /orders [POST retry x3]": {
+      "count": 6035,
+      "p50_ms": 4388.881299999412,
+      "p95_ms": 5638.65850000002,
+      "p99_ms": 6097.729500001151
+    },
+    "VERIFY retry x3 same request, one fresh": {
+      "count": 2184,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 5347,
+      "p50_ms": 4241.5438999996695,
+      "p95_ms": 5592.913700000281,
+      "p99_ms": 6049.463600000308
+    },
+    "QUEUE order request end-to-end": {
+      "count": 1952,
+      "p50_ms": 15530.64380000069,
+      "p95_ms": 19640.717800000857,
+      "p99_ms": 22203.833799998392
+    },
+    "DELETE /orders/{id} [DELETE]": {
+      "count": 1839,
+      "p50_ms": 5633.810199999971,
+      "p95_ms": 8036.094200000662,
+      "p99_ms": 9178.550100000393
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "no_duplicate_transaction_events": true,
+      "idempotency_one_order_per_key_and_request": true
+    },
+    "evidence": {},
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

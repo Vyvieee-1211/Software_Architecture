@@ -1,0 +1,14 @@
+{
+  "checks": {
+    "paid_ratio_approximately_72_percent": false,
+    "queue_and_abandoned_holds_drained": true
+  },
+  "evidence": {
+    "webhook_to_qr": {
+      "samples": 3209,
+      "p95_ms": 125705.275
+    },
+    "paid_per_successful_hold_ratio": 0.02987736900780379
+  },
+  "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+}

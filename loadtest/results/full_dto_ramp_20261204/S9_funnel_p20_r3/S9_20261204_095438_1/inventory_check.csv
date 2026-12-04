@@ -1,0 +1,2 @@
+type_id,total,remaining,active,available,reserved,bad_tickets,bad_orders,ok
+1,10000,2141,7859,2141,7859,0,0,True

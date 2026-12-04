@@ -1,0 +1,187 @@
+{
+  "scenario": "S8",
+  "status": "FAIL",
+  "http_requests": 565428,
+  "http_failures": 305,
+  "failure_ratio": 0.0005394143905147958,
+  "counters": {
+    "queued": 11201,
+    "held": 5923,
+    "webhook_accepted": 4737,
+    "paid": 4003,
+    "abandoned": 1186,
+    "verify_ok": 4003,
+    "settle_timeout": 305,
+    "HoldLimitExceeded": 2470,
+    "SoldOut": 120221
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "GET /concerts": {
+      "count": 77324,
+      "p50_ms": 89.07879999969737,
+      "p95_ms": 533.6021999992226,
+      "p99_ms": 836.9151000006241
+    },
+    "GET /concerts/{id}/ticket-types": {
+      "count": 180347,
+      "p50_ms": 89.48070000042208,
+      "p95_ms": 555.4775000000518,
+      "p99_ms": 837.3525000006339
+    },
+    "GET /orders/me": {
+      "count": 25607,
+      "p50_ms": 163.10490000068967,
+      "p95_ms": 945.5034999991767,
+      "p99_ms": 1403.7587999991956
+    },
+    "GET /concerts/{id}": {
+      "count": 77324,
+      "p50_ms": 86.87090000057651,
+      "p95_ms": 523.162899999079,
+      "p99_ms": 831.704100000934
+    },
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 15658,
+      "p50_ms": 236.82479999843054,
+      "p95_ms": 1603.4370999987004,
+      "p99_ms": 1744.0741999998863
+    },
+    "POST /orders [POST]": {
+      "count": 128548,
+      "p50_ms": 187.20919999941543,
+      "p95_ms": 1084.8853000006784,
+      "p99_ms": 1667.301800000132
+    },
+    "QUEUE order request end-to-end": {
+      "count": 11201,
+      "p50_ms": 4181.409600001643,
+      "p95_ms": 7957.226000000446,
+      "p99_ms": 13249.51610000062
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 13848,
+      "p50_ms": 1259.8293999999441,
+      "p95_ms": 1713.1453000001784,
+      "p99_ms": 1840.4047999993054
+    },
+    "POST /orders/{id}/pay [POST]": {
+      "count": 4737,
+      "p50_ms": 1435.3565999990678,
+      "p95_ms": 1775.8433000017249,
+      "p99_ms": 1885.1386999995157
+    },
+    "POST /mock-gateway/pay [POST]": {
+      "count": 4737,
+      "p50_ms": 1161.7850000002363,
+      "p95_ms": 1464.515499999834,
+      "p99_ms": 1565.0325000005978
+    },
+    "GET /orders/{id} [settle poll]": {
+      "count": 28558,
+      "p50_ms": 1268.3340999992652,
+      "p95_ms": 1515.1206999998976,
+      "p99_ms": 1608.551899998929
+    },
+    "INBOX webhook to settled order": {
+      "count": 4737,
+      "p50_ms": 11208.998699999938,
+      "p95_ms": 15934.938700000203,
+      "p99_ms": 16355.56280000128
+    },
+    "VERIFY issued tickets and QR": {
+      "count": 4003,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/{id}/tickets [GET]": {
+      "count": 4003,
+      "p50_ms": 1208.2200999993802,
+      "p95_ms": 1485.6235999995988,
+      "p99_ms": 1601.5232000008837
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "paid_ratio_approximately_72_percent": true,
+      "queue_and_abandoned_holds_drained": true,
+      "endpoint_p95_drift_at_most_20_percent": true,
+      "api_rss_observed_stable": null,
+      "pg_connections_observed_bounded": true
+    },
+    "evidence": {
+      "webhook_to_qr": {
+        "samples": 4280,
+        "p95_ms": 14314.278
+      },
+      "paid_per_successful_hold_ratio": 0.6758399459733243,
+      "latency_first_last_5m": {
+        "GET /concerts": {
+          "first_p95_ms": 931.6673000012088,
+          "last_p95_ms": 229.7089000003325,
+          "ratio": 0.24655679124944546
+        },
+        "GET /concerts/{id}/ticket-types": {
+          "first_p95_ms": 931.8837000009808,
+          "last_p95_ms": 233.71509999924456,
+          "ratio": 0.2507985706789362
+        },
+        "GET /orders/me": {
+          "first_p95_ms": 1520.6765999992058,
+          "last_p95_ms": 391.1592999993445,
+          "ratio": 0.2572271448114272
+        },
+        "GET /concerts/{id}": {
+          "first_p95_ms": 925.5078000005597,
+          "last_p95_ms": 224.36969999944267,
+          "ratio": 0.24242875100491534
+        },
+        "POST /concerts/{id}/waiting-room [POST]": {
+          "first_p95_ms": 1756.4542000000074,
+          "last_p95_ms": 448.1465999997454,
+          "ratio": 0.25514277571242305
+        },
+        "POST /orders [POST]": {
+          "first_p95_ms": 1806.2750000008236,
+          "last_p95_ms": 449.9641000002157,
+          "ratio": 0.2491116247526044
+        },
+        "GET /orders/requests/{id} [GET]": {
+          "first_p95_ms": 1783.192400000189,
+          "last_p95_ms": 550.9802999986277,
+          "ratio": 0.30898533439160536
+        },
+        "POST /orders/{id}/pay [POST]": {
+          "first_p95_ms": 1806.5062999994552,
+          "last_p95_ms": 466.9873999991978,
+          "ratio": 0.2585030564240704
+        },
+        "POST /mock-gateway/pay [POST]": {
+          "first_p95_ms": 1495.121799998742,
+          "last_p95_ms": 431.5783999991254,
+          "ratio": 0.2886576866175642
+        },
+        "GET /orders/{id} [settle poll]": {
+          "first_p95_ms": 1532.2887000002083,
+          "last_p95_ms": 451.95809999859193,
+          "ratio": 0.29495623115835184
+        },
+        "GET /orders/{id}/tickets [GET]": {
+          "first_p95_ms": 1518.3685000010883,
+          "last_p95_ms": 385.23150000037276,
+          "ratio": 0.2537141016822311
+        }
+      },
+      "api_rss_median_ratio_last_first": 2.95304275102081,
+      "pg_connections_first_last_median": [
+        24.0,
+        21
+      ]
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

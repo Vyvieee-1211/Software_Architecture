@@ -1,0 +1,108 @@
+{
+  "scenario": "S0",
+  "status": "PASS",
+  "http_requests": 2092,
+  "http_failures": 0,
+  "failure_ratio": 0.0,
+  "counters": {
+    "queued": 212,
+    "held": 212,
+    "webhook_accepted": 212,
+    "verify_ok": 424,
+    "cancel_refunded": 212
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "GET /concerts": {
+      "count": 211,
+      "p50_ms": 3.456700000242563,
+      "p95_ms": 15.849500000513217,
+      "p99_ms": 23.16069999960746
+    },
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 20,
+      "p50_ms": 24.26409999952739,
+      "p95_ms": 62.733400000070105,
+      "p99_ms": 90.73620000071969
+    },
+    "POST /orders [POST]": {
+      "count": 211,
+      "p50_ms": 26.127300000553078,
+      "p95_ms": 65.08020000001125,
+      "p99_ms": 91.16379999977653
+    },
+    "QUEUE order request end-to-end": {
+      "count": 207,
+      "p50_ms": 1313.0610000007437,
+      "p95_ms": 1522.1418999999514,
+      "p99_ms": 1579.9737999996069
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 207,
+      "p50_ms": 17.085699999370263,
+      "p95_ms": 32.35439999934897,
+      "p99_ms": 44.97619999983726
+    },
+    "POST /orders/{id}/pay [POST]": {
+      "count": 207,
+      "p50_ms": 24.369700000534067,
+      "p95_ms": 40.43480000018462,
+      "p99_ms": 47.57229999995616
+    },
+    "POST /mock-gateway/pay [POST]": {
+      "count": 207,
+      "p50_ms": 13.769899999715562,
+      "p95_ms": 23.104300000341027,
+      "p99_ms": 42.90880000007746
+    },
+    "GET /orders/{id} [settle poll]": {
+      "count": 411,
+      "p50_ms": 15.59590000033495,
+      "p95_ms": 29.096500000378,
+      "p99_ms": 36.01520000029268
+    },
+    "INBOX webhook to settled order": {
+      "count": 206,
+      "p50_ms": 253.97049999992305,
+      "p95_ms": 281.24690000004193,
+      "p99_ms": 296.8343000002278
+    },
+    "VERIFY smoke payment": {
+      "count": 206,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "VERIFY issued tickets and QR": {
+      "count": 206,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/{id}/tickets [GET]": {
+      "count": 206,
+      "p50_ms": 15.400499999486783,
+      "p95_ms": 24.99179999995249,
+      "p99_ms": 42.49199999958364
+    },
+    "DELETE /orders/{id} [DELETE]": {
+      "count": 206,
+      "p50_ms": 32.863699999325036,
+      "p95_ms": 49.189100000148755,
+      "p99_ms": 59.44949999957316
+    }
+  },
+  "scenario_checks": {
+    "checks": {},
+    "evidence": {
+      "webhook_to_qr": {
+        "samples": 207,
+        "p95_ms": 38.705
+      }
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

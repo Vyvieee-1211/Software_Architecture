@@ -1,0 +1,46 @@
+[2026-12-04 01:24:18,886] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 01:24:19,978] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: contention | concert 1 | hạng vé 1
+[2026-12-04 01:24:37,649] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 3: {200: 10}
+[2026-12-04 01:24:37,743] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 9: {200: 7, 409: 3}
+[2026-12-04 01:24:39,811] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 4: {200: 10}
+[2026-12-04 01:24:39,844] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 1: {200: 10}
+[2026-12-04 01:24:41,162] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 12: {200: 10}
+[2026-12-04 01:24:43,307] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 31: {200: 10}
+[2026-12-04 01:24:43,372] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 74: {200: 9, 409: 1}
+[2026-12-04 01:24:43,591] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 58: {200: 10}
+[2026-12-04 01:24:43,657] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 83: {200: 1, 0: 9}
+[2026-12-04 01:24:43,715] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 55: {200: 1, 0: 9}
+[2026-12-04 01:24:47,162] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 90: {200: 1, 409: 6, 0: 3}
+[2026-12-04 01:24:47,865] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 178: {200: 5, 409: 5}
+[2026-12-04 01:24:50,618] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 132: {200: 1, 0: 9}
+[2026-12-04 01:24:50,644] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 142: {200: 1, 0: 9}
+[2026-12-04 01:24:50,646] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 130: {200: 1, 0: 9}
+[2026-12-04 01:24:50,651] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 140: {200: 1, 0: 9}
+[2026-12-04 01:24:51,064] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 144: {200: 1, 0: 9}
+[2026-12-04 01:24:51,094] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 159: {200: 1, 0: 9}
+[2026-12-04 01:24:51,592] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 176: {200: 1, 0: 9}
+[2026-12-04 01:24:52,326] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 174: {200: 1, 0: 9}
+[2026-12-04 01:24:54,311] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (held) order 149: {200: 1, 409: 8, 0: 1}
+[2026-12-04 01:25:02,062] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 205: {200: 9, 409: 1}
+[2026-12-04 01:25:03,316] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 223: {200: 5, 409: 5}
+[2026-12-04 01:25:05,480] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 297: {200: 1, 0: 9}
+[2026-12-04 01:25:05,636] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 295: {200: 1, 0: 9}
+[2026-12-04 01:25:05,715] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 278: {200: 1, 0: 9}
+[2026-12-04 01:25:05,739] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 285: {200: 1, 0: 9}
+[2026-12-04 01:25:07,579] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 314: {200: 1, 0: 9}
+[2026-12-04 01:25:07,832] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 313: {200: 1, 0: 9}
+[2026-12-04 01:25:08,294] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 261: {200: 1, 409: 3, 0: 6}
+[2026-12-04 01:25:08,525] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 341: {200: 1, 0: 9}
+[2026-12-04 01:25:08,547] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 337: {200: 1, 0: 9}
+[2026-12-04 01:25:08,850] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 349: {200: 1, 0: 9}
+[2026-12-04 01:25:08,869] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 344: {200: 1, 0: 9}
+[2026-12-04 01:25:09,721] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 378: {200: 1, 0: 9}
+[2026-12-04 01:25:09,792] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 379: {200: 1, 0: 9}
+[2026-12-04 01:25:09,793] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 388: {200: 1, 0: 9}
+[2026-12-04 01:25:09,806] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 386: {200: 1, 0: 9}
+[2026-12-04 01:25:10,031] LAPTOP-MH74U0DH/ERROR/loadtest: cancel x10 (paid) order 384: {200: 1, 0: 9}
+[2026-12-04 01:27:30,994] LAPTOP-MH74U0DH/INFO/locust.runners: Got quit message from master, shutting down...
+[2026-12-04 01:27:41,138] LAPTOP-MH74U0DH/INFO/locust.runners: Not all users finished their tasks & terminated in 10.0 seconds. Stopping them...
+[2026-12-04 01:27:41,140] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'cancel_cancelled': 122, 'cancel_held_cases': 50, 'cancel_refunded': 72, 'expiry_race_cases': 25, 'held': 125, 'queued': 125, 'refund_paid_cases': 50, 'verify_fail': 39, 'verify_ok': 96, 'webhook_accepted': 75}
+[2026-12-04 01:27:41,140] LAPTOP-MH74U0DH/ERROR/loadtest: CÓ 39 kiểm tra 'đúng một bên thắng' THẤT BẠI
+[2026-12-04 01:27:41,142] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 1)

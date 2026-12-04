@@ -1,0 +1,676 @@
+[2026-12-04 01:03:12,603] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 01:03:12,606] LAPTOP-MH74U0DH/INFO/locust.main: No run time limit set, use CTRL+C to interrupt
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                         0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+
+[2026-12-04 01:03:12,609] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: smoke | concert 1 | hạng vé 1
+[2026-12-04 01:03:12,609] LAPTOP-MH74U0DH/INFO/locust.runners: Ramping to 10 users at a rate of 10.00 per second
+[2026-12-04 01:03:12,610] LAPTOP-MH74U0DH/INFO/locust.runners: All users spawned: {"SmokeUser": 10} (10 total users)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         10     0(0.00%) |     20      14      24     21 |    0.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /orders [POST]                                                                    10     0(0.00%) |     84      70      93     88 |    0.00        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                        30     0(0.00%) |     52      14      93     61 |    0.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         10     0(0.00%) |     20      14      24     21 |    0.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          10     0(0.00%) |     24      15      36     24 |    0.00        0.00
+POST     /orders [POST]                                                                    10     0(0.00%) |     84      70      93     88 |    0.00        0.00
+GET      /orders/requests/{id} [GET]                                                       10     0(0.00%) |     31      15      55     29 |    0.00        0.00
+DELETE   /orders/{id} [DELETE]                                                             10     0(0.00%) |     46      30      81     40 |    0.00        0.00
+GET      /orders/{id} [settle poll]                                                        19     0(0.00%) |     25      11      39     23 |    0.00        0.00
+POST     /orders/{id}/pay [POST]                                                           10     0(0.00%) |     41      27      61     40 |    0.00        0.00
+GET      /orders/{id}/tickets [GET]                                                        10     0(0.00%) |     25      13      46     23 |    0.00        0.00
+VERIFY   issued tickets and QR                                                             10     0(0.00%) |      0       0       0      0 |    0.00        0.00
+QUEUE    order request end-to-end                                                          10     0(0.00%) |   1442    1169    1677   1400 |    0.00        0.00
+VERIFY   smoke payment                                                                     10     0(0.00%) |      0       0       0      0 |    0.00        0.00
+INBOX    webhook to settled order                                                          10     0(0.00%) |    256      62     294    280 |    0.00        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       139     0(0.00%) |    149       0    1677     33 |    0.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         20     0(0.00%) |     12       2      24     15 |    5.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    5.00        0.00
+POST     /mock-gateway/pay [POST]                                                          14     0(0.00%) |     22      13      36     22 |    5.00        0.00
+POST     /orders [POST]                                                                    20     0(0.00%) |     55      22      93     70 |    5.00        0.00
+GET      /orders/requests/{id} [GET]                                                       15     0(0.00%) |     28      15      55     26 |    5.00        0.00
+DELETE   /orders/{id} [DELETE]                                                             14     0(0.00%) |     44      30      81     40 |    3.00        0.00
+GET      /orders/{id} [settle poll]                                                        27     0(0.00%) |     22      11      39     20 |    8.00        0.00
+POST     /orders/{id}/pay [POST]                                                           15     0(0.00%) |     36      22      61     33 |    5.00        0.00
+GET      /orders/{id}/tickets [GET]                                                        14     0(0.00%) |     23      13      46     20 |    3.50        0.00
+VERIFY   issued tickets and QR                                                             14     0(0.00%) |      0       0       0      0 |    3.50        0.00
+QUEUE    order request end-to-end                                                          15     0(0.00%) |   1364    1068    1677   1400 |    5.00        0.00
+VERIFY   smoke payment                                                                     14     0(0.00%) |      0       0       0      0 |    3.50        0.00
+INBOX    webhook to settled order                                                          14     0(0.00%) |    256      62     294    270 |    3.50        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       206     0(0.00%) |    139       0    1677     26 |   60.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         29     0(0.00%) |      9       2      24      4 |    5.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    2.50        0.00
+POST     /mock-gateway/pay [POST]                                                          21     0(0.00%) |     20      12      36     19 |    2.75        0.00
+POST     /orders [POST]                                                                    29     0(0.00%) |     46      22      93     31 |    5.00        0.00
+GET      /orders/requests/{id} [GET]                                                       22     0(0.00%) |     25      12      55     23 |    3.00        0.00
+DELETE   /orders/{id} [DELETE]                                                             20     0(0.00%) |     40      27      81     39 |    2.50        0.00
+GET      /orders/{id} [settle poll]                                                        40     0(0.00%) |     20      11      39     18 |    5.00        0.00
+POST     /orders/{id}/pay [POST]                                                           21     0(0.00%) |     34      21      61     31 |    2.75        0.00
+GET      /orders/{id}/tickets [GET]                                                        20     0(0.00%) |     20      13      46     17 |    2.50        0.00
+VERIFY   issued tickets and QR                                                             20     0(0.00%) |      0       0       0      0 |    2.50        0.00
+QUEUE    order request end-to-end                                                          22     0(0.00%) |   1361    1068    1677   1400 |    3.00        0.00
+VERIFY   smoke payment                                                                     20     0(0.00%) |      0       0       0      0 |    2.50        0.00
+INBOX    webhook to settled order                                                          20     0(0.00%) |    257      62     294    270 |    2.50        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       294     0(0.00%) |    139       0    1677     23 |   41.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         32     0(0.00%) |      9       2      24      5 |    4.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    1.67        0.00
+POST     /mock-gateway/pay [POST]                                                          31     0(0.00%) |     18      11      36     16 |    3.33        0.00
+POST     /orders [POST]                                                                    32     0(0.00%) |     45      22      93     30 |    4.00        0.00
+GET      /orders/requests/{id} [GET]                                                       31     0(0.00%) |     23      12      55     19 |    3.33        0.00
+DELETE   /orders/{id} [DELETE]                                                             30     0(0.00%) |     38      27      81     36 |    3.33        0.00
+GET      /orders/{id} [settle poll]                                                        60     0(0.00%) |     19      11      39     17 |    6.50        0.00
+POST     /orders/{id}/pay [POST]                                                           31     0(0.00%) |     31      19      61     28 |    3.33        0.00
+GET      /orders/{id}/tickets [GET]                                                        30     0(0.00%) |     19      13      46     16 |    3.33        0.00
+VERIFY   issued tickets and QR                                                             30     0(0.00%) |      0       0       0      0 |    3.33        0.00
+QUEUE    order request end-to-end                                                          31     0(0.00%) |   1351    1068    1677   1400 |    3.33        0.00
+VERIFY   smoke payment                                                                     30     0(0.00%) |      0       0       0      0 |    3.33        0.00
+INBOX    webhook to settled order                                                          30     0(0.00%) |    256      62     294    260 |    3.33        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       408     0(0.00%) |    139       0    1677     23 |   46.17        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         41     0(0.00%) |      8       2      24      4 |    3.88        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    1.25        0.00
+POST     /mock-gateway/pay [POST]                                                          38     0(0.00%) |     17      10      36     16 |    3.75        0.00
+POST     /orders [POST]                                                                    41     0(0.00%) |     40      21      93     28 |    3.88        0.00
+GET      /orders/requests/{id} [GET]                                                       38     0(0.00%) |     21      12      55     18 |    3.75        0.00
+DELETE   /orders/{id} [DELETE]                                                             36     0(0.00%) |     37      27      81     34 |    3.38        0.00
+GET      /orders/{id} [settle poll]                                                        73     0(0.00%) |     18      10      39     17 |    7.00        0.00
+POST     /orders/{id}/pay [POST]                                                           38     0(0.00%) |     30      19      61     27 |    3.75        0.00
+GET      /orders/{id}/tickets [GET]                                                        36     0(0.00%) |     18      13      46     16 |    3.38        0.00
+VERIFY   issued tickets and QR                                                             36     0(0.00%) |      0       0       0      0 |    3.38        0.00
+QUEUE    order request end-to-end                                                          38     0(0.00%) |   1328    1068    1677   1300 |    3.75        0.00
+VERIFY   smoke payment                                                                     36     0(0.00%) |      0       0       0      0 |    3.38        0.00
+INBOX    webhook to settled order                                                          36     0(0.00%) |    255      62     294    260 |    3.38        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       497     0(0.00%) |    137       0    1677     21 |   47.88        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         48     0(0.00%) |      7       2      24      4 |    4.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    1.00        0.00
+POST     /mock-gateway/pay [POST]                                                          42     0(0.00%) |     17      10      36     15 |    3.20        0.00
+POST     /orders [POST]                                                                    48     0(0.00%) |     38      21      93     28 |    4.00        0.00
+GET      /orders/requests/{id} [GET]                                                       42     0(0.00%) |     21      12      55     18 |    3.20        0.00
+DELETE   /orders/{id} [DELETE]                                                             41     0(0.00%) |     36      27      81     34 |    3.20        0.00
+GET      /orders/{id} [settle poll]                                                        82     0(0.00%) |     18      10      39     17 |    6.30        0.00
+POST     /orders/{id}/pay [POST]                                                           42     0(0.00%) |     29      19      61     26 |    3.20        0.00
+GET      /orders/{id}/tickets [GET]                                                        41     0(0.00%) |     18      13      46     16 |    3.20        0.00
+VERIFY   issued tickets and QR                                                             41     0(0.00%) |      0       0       0      0 |    3.20        0.00
+QUEUE    order request end-to-end                                                          42     0(0.00%) |   1338    1068    1677   1400 |    3.20        0.00
+VERIFY   smoke payment                                                                     41     0(0.00%) |      0       0       0      0 |    3.20        0.00
+INBOX    webhook to settled order                                                          41     0(0.00%) |    255      62     294    260 |    3.20        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       561     0(0.00%) |    135       0    1677     20 |   44.10        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         54     0(0.00%) |      7       2      24      4 |    3.40        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          51     0(0.00%) |     17      10      49     15 |    3.10        0.00
+POST     /orders [POST]                                                                    54     0(0.00%) |     38      21      93     28 |    3.40        0.00
+GET      /orders/requests/{id} [GET]                                                       51     0(0.00%) |     20      12      55     17 |    3.10        0.00
+DELETE   /orders/{id} [DELETE]                                                             51     0(0.00%) |     36      27      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       101     0(0.00%) |     18      10      39     16 |    6.40        0.00
+POST     /orders/{id}/pay [POST]                                                           51     0(0.00%) |     28      19      61     26 |    3.10        0.00
+GET      /orders/{id}/tickets [GET]                                                        51     0(0.00%) |     19      13      65     16 |    3.30        0.00
+VERIFY   issued tickets and QR                                                             51     0(0.00%) |      0       0       0      0 |    3.30        0.00
+QUEUE    order request end-to-end                                                          51     0(0.00%) |   1318    1068    1677   1300 |    3.10        0.00
+VERIFY   smoke payment                                                                     51     0(0.00%) |      0       0       0      0 |    3.30        0.00
+INBOX    webhook to settled order                                                          51     0(0.00%) |    256      62     310    260 |    3.30        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       678     0(0.00%) |    134       0    1677     20 |   42.20        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         61     0(0.00%) |      6       2      24      4 |    3.20        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          59     0(0.00%) |     17      10      49     15 |    3.70        0.00
+POST     /orders [POST]                                                                    61     0(0.00%) |     37      21      93     28 |    3.20        0.00
+GET      /orders/requests/{id} [GET]                                                       59     0(0.00%) |     20      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                             57     0(0.00%) |     37      27      81     34 |    3.60        0.00
+GET      /orders/{id} [settle poll]                                                       115     0(0.00%) |     18      10      39     16 |    7.40        0.00
+POST     /orders/{id}/pay [POST]                                                           59     0(0.00%) |     28      18      61     26 |    3.70        0.00
+GET      /orders/{id}/tickets [GET]                                                        57     0(0.00%) |     18      13      65     16 |    3.70        0.00
+VERIFY   issued tickets and QR                                                             57     0(0.00%) |      0       0       0      0 |    3.70        0.00
+QUEUE    order request end-to-end                                                          59     0(0.00%) |   1316    1068    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                     57     0(0.00%) |      0       0       0      0 |    3.70        0.00
+INBOX    webhook to settled order                                                          57     0(0.00%) |    256      62     310    260 |    3.70        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       768     0(0.00%) |    136       0    1677     20 |   46.80        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         71     0(0.00%) |      6       2      24      4 |    3.70        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          63     0(0.00%) |     16      10      49     15 |    3.50        0.00
+POST     /orders [POST]                                                                    71     0(0.00%) |     35      21      93     28 |    3.70        0.00
+GET      /orders/requests/{id} [GET]                                                       63     0(0.00%) |     20      12      55     17 |    3.50        0.00
+DELETE   /orders/{id} [DELETE]                                                             61     0(0.00%) |     36      27      81     33 |    3.30        0.00
+GET      /orders/{id} [settle poll]                                                       124     0(0.00%) |     17      10      39     16 |    6.80        0.00
+POST     /orders/{id}/pay [POST]                                                           63     0(0.00%) |     28      18      61     26 |    3.50        0.00
+GET      /orders/{id}/tickets [GET]                                                        62     0(0.00%) |     18      12      65     16 |    3.30        0.00
+VERIFY   issued tickets and QR                                                             62     0(0.00%) |      0       0       0      0 |    3.30        0.00
+QUEUE    order request end-to-end                                                          63     0(0.00%) |   1314    1068    1677   1300 |    3.50        0.00
+VERIFY   smoke payment                                                                     62     0(0.00%) |      0       0       0      0 |    3.30        0.00
+INBOX    webhook to settled order                                                          62     0(0.00%) |    256      62     310    260 |    3.30        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       837     0(0.00%) |    133       0    1677     19 |   44.70        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         75     0(0.00%) |      6       2      24      3 |    3.90        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          71     0(0.00%) |     16      10      49     15 |    3.10        0.00
+POST     /orders [POST]                                                                    75     0(0.00%) |     35      21      93     27 |    3.90        0.00
+GET      /orders/requests/{id} [GET]                                                       71     0(0.00%) |     20      12      55     17 |    3.10        0.00
+DELETE   /orders/{id} [DELETE]                                                             71     0(0.00%) |     35      27      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       141     0(0.00%) |     17      10      39     16 |    6.50        0.00
+POST     /orders/{id}/pay [POST]                                                           71     0(0.00%) |     28      18      61     26 |    3.10        0.00
+GET      /orders/{id}/tickets [GET]                                                        71     0(0.00%) |     18      12      65     16 |    3.40        0.00
+VERIFY   issued tickets and QR                                                             71     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                          71     0(0.00%) |   1311    1068    1677   1300 |    3.10        0.00
+VERIFY   smoke payment                                                                     71     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                          71     0(0.00%) |    255      62     310    260 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       940     0(0.00%) |    133       0    1677     19 |   43.70        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         81     0(0.00%) |      6       2      24      3 |    3.10        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          79     0(0.00%) |     16      10      49     14 |    3.90        0.00
+POST     /orders [POST]                                                                    81     0(0.00%) |     34      21      93     26 |    3.10        0.00
+GET      /orders/requests/{id} [GET]                                                       79     0(0.00%) |     19      12      55     17 |    3.90        0.00
+DELETE   /orders/{id} [DELETE]                                                             77     0(0.00%) |     35      26      81     33 |    3.80        0.00
+GET      /orders/{id} [settle poll]                                                       156     0(0.00%) |     17      10      39     16 |    7.70        0.00
+POST     /orders/{id}/pay [POST]                                                           79     0(0.00%) |     27      18      61     25 |    3.90        0.00
+GET      /orders/{id}/tickets [GET]                                                        77     0(0.00%) |     17      12      65     16 |    3.80        0.00
+VERIFY   issued tickets and QR                                                             77     0(0.00%) |      0       0       0      0 |    3.80        0.00
+QUEUE    order request end-to-end                                                          79     0(0.00%) |   1309    1068    1677   1300 |    3.90        0.00
+VERIFY   smoke payment                                                                     78     0(0.00%) |      0       0       0      0 |    3.80        0.00
+INBOX    webhook to settled order                                                          78     0(0.00%) |    255      62     310    250 |    3.80        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1031     0(0.00%) |    134       0    1677     18 |   48.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         90     0(0.00%) |      5       2      24      3 |    3.70        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          84     0(0.00%) |     15      10      49     14 |    3.40        0.00
+POST     /orders [POST]                                                                    90     0(0.00%) |     33      20      93     26 |    3.70        0.00
+GET      /orders/requests/{id} [GET]                                                       85     0(0.00%) |     19      12      55     17 |    3.40        0.00
+DELETE   /orders/{id} [DELETE]                                                             83     0(0.00%) |     35      25      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       166     0(0.00%) |     17      10      39     16 |    6.80        0.00
+POST     /orders/{id}/pay [POST]                                                           85     0(0.00%) |     27      18      61     25 |    3.40        0.00
+GET      /orders/{id}/tickets [GET]                                                        83     0(0.00%) |     17      12      65     16 |    3.40        0.00
+VERIFY   issued tickets and QR                                                             83     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                          85     0(0.00%) |   1313    1068    1677   1300 |    3.40        0.00
+VERIFY   smoke payment                                                                     83     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                          83     0(0.00%) |    255      62     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1110     0(0.00%) |    134       0    1677     18 |   44.80        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                         96     0(0.00%) |      5       2      24      3 |    3.50        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                          92     0(0.00%) |     15      10      49     14 |    3.30        0.00
+POST     /orders [POST]                                                                    96     0(0.00%) |     33      20      93     26 |    3.50        0.00
+GET      /orders/requests/{id} [GET]                                                       92     0(0.00%) |     19      12      55     17 |    3.30        0.00
+DELETE   /orders/{id} [DELETE]                                                             91     0(0.00%) |     35      25      81     33 |    3.50        0.00
+GET      /orders/{id} [settle poll]                                                       182     0(0.00%) |     17      10      39     16 |    6.70        0.00
+POST     /orders/{id}/pay [POST]                                                           92     0(0.00%) |     27      18      61     25 |    3.30        0.00
+GET      /orders/{id}/tickets [GET]                                                        91     0(0.00%) |     17      12      65     16 |    3.40        0.00
+VERIFY   issued tickets and QR                                                             91     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                          92     0(0.00%) |   1313    1068    1677   1300 |    3.30        0.00
+VERIFY   smoke payment                                                                     91     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                          91     0(0.00%) |    255      62     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1207     0(0.00%) |    134       0    1677     18 |   44.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        102     0(0.00%) |      5       2      24      3 |    3.20        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                10     0(0.00%) |     53      33      90     61 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         100     0(0.00%) |     15      10      49     14 |    3.50        0.00
+POST     /orders [POST]                                                                   102     0(0.00%) |     32      20      93     26 |    3.20        0.00
+GET      /orders/requests/{id} [GET]                                                      100     0(0.00%) |     18      12      55     17 |    3.50        0.00
+DELETE   /orders/{id} [DELETE]                                                             99     0(0.00%) |     35      25      81     33 |    3.50        0.00
+GET      /orders/{id} [settle poll]                                                       198     0(0.00%) |     17      10      39     16 |    7.00        0.00
+POST     /orders/{id}/pay [POST]                                                          100     0(0.00%) |     26      18      61     25 |    3.50        0.00
+GET      /orders/{id}/tickets [GET]                                                        99     0(0.00%) |     17      12      65     16 |    3.50        0.00
+VERIFY   issued tickets and QR                                                             99     0(0.00%) |      0       0       0      0 |    3.50        0.00
+QUEUE    order request end-to-end                                                         100     0(0.00%) |   1312    1068    1677   1300 |    3.50        0.00
+VERIFY   smoke payment                                                                     99     0(0.00%) |      0       0       0      0 |    3.50        0.00
+INBOX    webhook to settled order                                                          99     0(0.00%) |    255      62     310    250 |    3.50        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1307     0(0.00%) |    134       0    1677     18 |   44.90        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        111     0(0.00%) |      5       2      24      3 |    3.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                13     0(0.00%) |     46      17      90     38 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         105     0(0.00%) |     15      10      49     14 |    3.60        0.00
+POST     /orders [POST]                                                                   111     0(0.00%) |     32      20      93     26 |    3.00        0.00
+GET      /orders/requests/{id} [GET]                                                      105     0(0.00%) |     19      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            103     0(0.00%) |     35      25      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       206     0(0.00%) |     17      10      39     16 |    7.00        0.00
+POST     /orders/{id}/pay [POST]                                                          105     0(0.00%) |     27      18      61     25 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       103     0(0.00%) |     17      12      65     16 |    3.40        0.00
+VERIFY   issued tickets and QR                                                            103     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                         105     0(0.00%) |   1310    1068    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    103     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                         103     0(0.00%) |    255      62     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1376     0(0.00%) |    133       0    1677     18 |   44.40        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        117     0(0.00%) |      5       2      24      3 |    3.70        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                19     0(0.00%) |     35      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         112     0(0.00%) |     15      10      49     14 |    3.10        0.00
+POST     /orders [POST]                                                                   117     0(0.00%) |     31      20      93     26 |    3.70        0.00
+GET      /orders/requests/{id} [GET]                                                      112     0(0.00%) |     19      12      55     17 |    3.10        0.00
+DELETE   /orders/{id} [DELETE]                                                            111     0(0.00%) |     35      25      81     33 |    3.20        0.00
+GET      /orders/{id} [settle poll]                                                       221     0(0.00%) |     17      10      39     15 |    6.30        0.00
+POST     /orders/{id}/pay [POST]                                                          112     0(0.00%) |     27      17      61     25 |    3.10        0.00
+GET      /orders/{id}/tickets [GET]                                                       111     0(0.00%) |     17      12      65     16 |    3.20        0.00
+VERIFY   issued tickets and QR                                                            111     0(0.00%) |      0       0       0      0 |    3.20        0.00
+QUEUE    order request end-to-end                                                         112     0(0.00%) |   1316    1068    1677   1300 |    3.10        0.00
+VERIFY   smoke payment                                                                    111     0(0.00%) |      0       0       0      0 |    3.20        0.00
+INBOX    webhook to settled order                                                         111     0(0.00%) |    255      62     310    250 |    3.20        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1477     0(0.00%) |    133       0    1677     18 |   42.10        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        124     0(0.00%) |      5       2      24      3 |    3.30        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.60        0.00
+POST     /mock-gateway/pay [POST]                                                         120     0(0.00%) |     15      10      49     14 |    3.50        0.00
+POST     /orders [POST]                                                                   124     0(0.00%) |     31      20      93     26 |    3.30        0.00
+GET      /orders/requests/{id} [GET]                                                      120     0(0.00%) |     19      12      55     17 |    3.50        0.00
+DELETE   /orders/{id} [DELETE]                                                            118     0(0.00%) |     35      25      81     33 |    3.60        0.00
+GET      /orders/{id} [settle poll]                                                       237     0(0.00%) |     17      10      39     16 |    7.10        0.00
+POST     /orders/{id}/pay [POST]                                                          120     0(0.00%) |     26      17      61     25 |    3.50        0.00
+GET      /orders/{id}/tickets [GET]                                                       119     0(0.00%) |     17      12      65     16 |    3.60        0.00
+VERIFY   issued tickets and QR                                                            119     0(0.00%) |      0       0       0      0 |    3.60        0.00
+QUEUE    order request end-to-end                                                         120     0(0.00%) |   1313    1068    1677   1300 |    3.50        0.00
+VERIFY   smoke payment                                                                    119     0(0.00%) |      0       0       0      0 |    3.60        0.00
+INBOX    webhook to settled order                                                         119     0(0.00%) |    253      40     310    250 |    3.60        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1579     0(0.00%) |    133       0    1677     18 |   46.30        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        131     0(0.00%) |      5       2      24      3 |    3.50        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    1.00        0.00
+POST     /mock-gateway/pay [POST]                                                         127     0(0.00%) |     15      10      49     14 |    3.70        0.00
+POST     /orders [POST]                                                                   131     0(0.00%) |     31      20      93     26 |    3.50        0.00
+GET      /orders/requests/{id} [GET]                                                      127     0(0.00%) |     19      12      55     17 |    3.70        0.00
+DELETE   /orders/{id} [DELETE]                                                            127     0(0.00%) |     35      25      81     33 |    3.60        0.00
+GET      /orders/{id} [settle poll]                                                       252     0(0.00%) |     17      10      39     16 |    7.20        0.00
+POST     /orders/{id}/pay [POST]                                                          127     0(0.00%) |     26      17      61     25 |    3.70        0.00
+GET      /orders/{id}/tickets [GET]                                                       127     0(0.00%) |     17      12      65     16 |    3.60        0.00
+VERIFY   issued tickets and QR                                                            127     0(0.00%) |      0       0       0      0 |    3.60        0.00
+QUEUE    order request end-to-end                                                         127     0(0.00%) |   1310    1068    1677   1300 |    3.70        0.00
+VERIFY   smoke payment                                                                    127     0(0.00%) |      0       0       0      0 |    3.60        0.00
+INBOX    webhook to settled order                                                         127     0(0.00%) |    254      40     310    250 |    3.60        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1677     0(0.00%) |    133       0    1677     18 |   48.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        138     0(0.00%) |      5       2      24      4 |    3.50        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    1.00        0.00
+POST     /mock-gateway/pay [POST]                                                         133     0(0.00%) |     15      10      49     14 |    3.40        0.00
+POST     /orders [POST]                                                                   138     0(0.00%) |     31      20      93     26 |    3.50        0.00
+GET      /orders/requests/{id} [GET]                                                      133     0(0.00%) |     19      12      55     17 |    3.40        0.00
+DELETE   /orders/{id} [DELETE]                                                            133     0(0.00%) |     35      25      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       264     0(0.00%) |     17      10      39     16 |    6.70        0.00
+POST     /orders/{id}/pay [POST]                                                          133     0(0.00%) |     26      17      61     25 |    3.40        0.00
+GET      /orders/{id}/tickets [GET]                                                       133     0(0.00%) |     17      12      65     16 |    3.40        0.00
+VERIFY   issued tickets and QR                                                            133     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                         133     0(0.00%) |   1309    1067    1677   1300 |    3.40        0.00
+VERIFY   smoke payment                                                                    133     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                         133     0(0.00%) |    254      40     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1757     0(0.00%) |    132       0    1677     18 |   45.30        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        145     0(0.00%) |      5       2      24      3 |    3.40        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    1.00        0.00
+POST     /mock-gateway/pay [POST]                                                         141     0(0.00%) |     15      10      49     14 |    3.30        0.00
+POST     /orders [POST]                                                                   145     0(0.00%) |     30      20      93     26 |    3.40        0.00
+GET      /orders/requests/{id} [GET]                                                      141     0(0.00%) |     18      12      55     17 |    3.30        0.00
+DELETE   /orders/{id} [DELETE]                                                            140     0(0.00%) |     34      25      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       279     0(0.00%) |     17      10      39     16 |    6.60        0.00
+POST     /orders/{id}/pay [POST]                                                          141     0(0.00%) |     26      17      61     25 |    3.30        0.00
+GET      /orders/{id}/tickets [GET]                                                       140     0(0.00%) |     17      12      65     15 |    3.40        0.00
+VERIFY   issued tickets and QR                                                            140     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                         141     0(0.00%) |   1305    1066    1677   1300 |    3.30        0.00
+VERIFY   smoke payment                                                                    140     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                         140     0(0.00%) |    254      40     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1853     0(0.00%) |    132       0    1677     18 |   44.60        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        152     0(0.00%) |      5       2      24      3 |    3.30        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    1.00        0.00
+POST     /mock-gateway/pay [POST]                                                         147     0(0.00%) |     15      10      49     14 |    3.60        0.00
+POST     /orders [POST]                                                                   152     0(0.00%) |     30      20      93     26 |    3.30        0.00
+GET      /orders/requests/{id} [GET]                                                      147     0(0.00%) |     18      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            147     0(0.00%) |     34      25      81     33 |    3.50        0.00
+GET      /orders/{id} [settle poll]                                                       292     0(0.00%) |     17      10      39     16 |    7.00        0.00
+POST     /orders/{id}/pay [POST]                                                          147     0(0.00%) |     26      17      61     25 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       147     0(0.00%) |     16      12      65     15 |    3.50        0.00
+VERIFY   issued tickets and QR                                                            147     0(0.00%) |      0       0       0      0 |    3.50        0.00
+QUEUE    order request end-to-end                                                         147     0(0.00%) |   1305    1066    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    147     0(0.00%) |      0       0       0      0 |    3.50        0.00
+INBOX    webhook to settled order                                                         147     0(0.00%) |    254      40     310    250 |    3.50        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      1939     0(0.00%) |    132       0    1677     18 |   46.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        160     0(0.00%) |      5       2      24      4 |    3.60        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.40        0.00
+POST     /mock-gateway/pay [POST]                                                         154     0(0.00%) |     15      10      49     14 |    3.40        0.00
+POST     /orders [POST]                                                                   160     0(0.00%) |     30      20      93     26 |    3.60        0.00
+GET      /orders/requests/{id} [GET]                                                      154     0(0.00%) |     18      12      55     17 |    3.50        0.00
+DELETE   /orders/{id} [DELETE]                                                            152     0(0.00%) |     34      25      81     33 |    3.30        0.00
+GET      /orders/{id} [settle poll]                                                       304     0(0.00%) |     17      10      39     16 |    6.70        0.00
+POST     /orders/{id}/pay [POST]                                                          154     0(0.00%) |     26      17      61     25 |    3.50        0.00
+GET      /orders/{id}/tickets [GET]                                                       152     0(0.00%) |     16      12      65     15 |    3.40        0.00
+VERIFY   issued tickets and QR                                                            152     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                         154     0(0.00%) |   1307    1066    1677   1300 |    3.50        0.00
+VERIFY   smoke payment                                                                    152     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                         152     0(0.00%) |    253      40     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2020     0(0.00%) |    133       0    1677     18 |   45.10        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        166     0(0.00%) |      5       2      24      4 |    3.60        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         161     0(0.00%) |     15      10      49     14 |    3.30        0.00
+POST     /orders [POST]                                                                   166     0(0.00%) |     30      20      93     26 |    3.60        0.00
+GET      /orders/requests/{id} [GET]                                                      161     0(0.00%) |     18      12      55     17 |    3.30        0.00
+DELETE   /orders/{id} [DELETE]                                                            160     0(0.00%) |     34      25      81     33 |    3.30        0.00
+GET      /orders/{id} [settle poll]                                                       319     0(0.00%) |     17      10      39     15 |    6.60        0.00
+POST     /orders/{id}/pay [POST]                                                          161     0(0.00%) |     26      17      61     24 |    3.30        0.00
+GET      /orders/{id}/tickets [GET]                                                       160     0(0.00%) |     16      11      65     15 |    3.30        0.00
+VERIFY   issued tickets and QR                                                            160     0(0.00%) |      0       0       0      0 |    3.30        0.00
+QUEUE    order request end-to-end                                                         161     0(0.00%) |   1305    1050    1677   1300 |    3.30        0.00
+VERIFY   smoke payment                                                                    160     0(0.00%) |      0       0       0      0 |    3.30        0.00
+INBOX    webhook to settled order                                                         160     0(0.00%) |    254      40     310    250 |    3.30        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2115     0(0.00%) |    132       0    1677     18 |   43.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        172     0(0.00%) |      5       2      24      4 |    3.70        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         169     0(0.00%) |     15      10      49     14 |    3.60        0.00
+POST     /orders [POST]                                                                   172     0(0.00%) |     30      20      93     26 |    3.70        0.00
+GET      /orders/requests/{id} [GET]                                                      169     0(0.00%) |     18      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            168     0(0.00%) |     34      25      81     33 |    3.80        0.00
+GET      /orders/{id} [settle poll]                                                       335     0(0.00%) |     16      10      39     15 |    7.40        0.00
+POST     /orders/{id}/pay [POST]                                                          169     0(0.00%) |     26      17      61     24 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       168     0(0.00%) |     16      11      65     15 |    3.80        0.00
+VERIFY   issued tickets and QR                                                            168     0(0.00%) |      0       0       0      0 |    3.80        0.00
+QUEUE    order request end-to-end                                                         169     0(0.00%) |   1300    1050    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    168     0(0.00%) |      0       0       0      0 |    3.80        0.00
+INBOX    webhook to settled order                                                         168     0(0.00%) |    254      40     310    250 |    3.80        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2215     0(0.00%) |    132       0    1677     18 |   48.20        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        181     0(0.00%) |      5       2      24      3 |    3.70        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         177     0(0.00%) |     15      10      49     14 |    3.60        0.00
+POST     /orders [POST]                                                                   181     0(0.00%) |     30      18      93     26 |    3.70        0.00
+GET      /orders/requests/{id} [GET]                                                      177     0(0.00%) |     18      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            173     0(0.00%) |     34      25      81     33 |    3.70        0.00
+GET      /orders/{id} [settle poll]                                                       351     0(0.00%) |     17      10      40     16 |    7.30        0.00
+POST     /orders/{id}/pay [POST]                                                          177     0(0.00%) |     26      17      61     24 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       174     0(0.00%) |     16      11      65     15 |    3.70        0.00
+VERIFY   issued tickets and QR                                                            174     0(0.00%) |      0       0       0      0 |    3.70        0.00
+QUEUE    order request end-to-end                                                         177     0(0.00%) |   1300    1050    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    176     0(0.00%) |      0       0       0      0 |    3.70        0.00
+INBOX    webhook to settled order                                                         176     0(0.00%) |    254      40     310    250 |    3.70        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2314     0(0.00%) |    133       0    1677     18 |   47.60        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        187     0(0.00%) |      5       2      24      3 |    3.80        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         181     0(0.00%) |     15      10      49     14 |    3.30        0.00
+POST     /orders [POST]                                                                   187     0(0.00%) |     30      18      93     26 |    3.80        0.00
+GET      /orders/requests/{id} [GET]                                                      182     0(0.00%) |     18      12      55     17 |    3.30        0.00
+DELETE   /orders/{id} [DELETE]                                                            181     0(0.00%) |     34      25      81     33 |    3.40        0.00
+GET      /orders/{id} [settle poll]                                                       360     0(0.00%) |     17      10      40     16 |    6.70        0.00
+POST     /orders/{id}/pay [POST]                                                          181     0(0.00%) |     26      17      61     24 |    3.30        0.00
+GET      /orders/{id}/tickets [GET]                                                       181     0(0.00%) |     16      11      65     15 |    3.40        0.00
+VERIFY   issued tickets and QR                                                            181     0(0.00%) |      0       0       0      0 |    3.40        0.00
+QUEUE    order request end-to-end                                                         182     0(0.00%) |   1303    1050    1677   1300 |    3.30        0.00
+VERIFY   smoke payment                                                                    181     0(0.00%) |      0       0       0      0 |    3.40        0.00
+INBOX    webhook to settled order                                                         181     0(0.00%) |    255      40     310    250 |    3.40        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2385     0(0.00%) |    133       0    1677     18 |   44.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        192     0(0.00%) |      5       2      24      3 |    3.40        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         190     0(0.00%) |     15      10      49     14 |    3.70        0.00
+POST     /orders [POST]                                                                   192     0(0.00%) |     30      18      93     26 |    3.40        0.00
+GET      /orders/requests/{id} [GET]                                                      191     0(0.00%) |     18      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            190     0(0.00%) |     34      25      81     33 |    3.70        0.00
+GET      /orders/{id} [settle poll]                                                       378     0(0.00%) |     17      10      40     16 |    7.40        0.00
+POST     /orders/{id}/pay [POST]                                                          191     0(0.00%) |     25      17      61     24 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       190     0(0.00%) |     16      11      65     15 |    3.60        0.00
+VERIFY   issued tickets and QR                                                            190     0(0.00%) |      0       0       0      0 |    3.60        0.00
+QUEUE    order request end-to-end                                                         191     0(0.00%) |   1302    1050    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    190     0(0.00%) |      0       0       0      0 |    3.70        0.00
+INBOX    webhook to settled order                                                         190     0(0.00%) |    255      40     310    250 |    3.70        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2495     0(0.00%) |    133       0    1677     18 |   47.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        201     0(0.00%) |      5       2      24      3 |    3.30        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         194     0(0.00%) |     15      10      49     14 |    3.60        0.00
+POST     /orders [POST]                                                                   201     0(0.00%) |     30      18      93     26 |    3.30        0.00
+GET      /orders/requests/{id} [GET]                                                      195     0(0.00%) |     18      12      55     17 |    3.60        0.00
+DELETE   /orders/{id} [DELETE]                                                            194     0(0.00%) |     34      25      81     33 |    3.60        0.00
+GET      /orders/{id} [settle poll]                                                       386     0(0.00%) |     17      10      40     16 |    7.20        0.00
+POST     /orders/{id}/pay [POST]                                                          195     0(0.00%) |     26      17      61     24 |    3.60        0.00
+GET      /orders/{id}/tickets [GET]                                                       194     0(0.00%) |     16      11      65     15 |    3.60        0.00
+VERIFY   issued tickets and QR                                                            194     0(0.00%) |      0       0       0      0 |    3.60        0.00
+QUEUE    order request end-to-end                                                         195     0(0.00%) |   1303    1050    1677   1300 |    3.60        0.00
+VERIFY   smoke payment                                                                    194     0(0.00%) |      0       0       0      0 |    3.60        0.00
+INBOX    webhook to settled order                                                         194     0(0.00%) |    255      40     310    250 |    3.60        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2557     0(0.00%) |    132       0    1677     18 |   46.20        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        207     0(0.00%) |      5       2      24      3 |    3.20        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         201     0(0.00%) |     15      10      49     14 |    3.10        0.00
+POST     /orders [POST]                                                                   207     0(0.00%) |     29      18      93     26 |    3.20        0.00
+GET      /orders/requests/{id} [GET]                                                      201     0(0.00%) |     18      12      55     17 |    3.10        0.00
+DELETE   /orders/{id} [DELETE]                                                            201     0(0.00%) |     34      25      81     33 |    3.10        0.00
+GET      /orders/{id} [settle poll]                                                       400     0(0.00%) |     17      10      40     16 |    6.20        0.00
+POST     /orders/{id}/pay [POST]                                                          201     0(0.00%) |     26      17      61     24 |    3.10        0.00
+GET      /orders/{id}/tickets [GET]                                                       201     0(0.00%) |     16      11      65     15 |    3.10        0.00
+VERIFY   issued tickets and QR                                                            201     0(0.00%) |      0       0       0      0 |    3.10        0.00
+QUEUE    order request end-to-end                                                         201     0(0.00%) |   1303    1050    1677   1300 |    3.10        0.00
+VERIFY   smoke payment                                                                    201     0(0.00%) |      0       0       0      0 |    3.10        0.00
+INBOX    webhook to settled order                                                         201     0(0.00%) |    255      40     310    250 |    3.10        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2643     0(0.00%) |    132       0    1677     18 |   40.50        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        212     0(0.00%) |      5       2      24      3 |    3.00        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.00        0.00
+POST     /mock-gateway/pay [POST]                                                         209     0(0.00%) |     15      10      49     14 |    3.50        0.00
+POST     /orders [POST]                                                                   212     0(0.00%) |     29      18      93     26 |    3.00        0.00
+GET      /orders/requests/{id} [GET]                                                      209     0(0.00%) |     18      12      55     17 |    3.50        0.00
+DELETE   /orders/{id} [DELETE]                                                            207     0(0.00%) |     34      25      81     33 |    3.20        0.00
+GET      /orders/{id} [settle poll]                                                       414     0(0.00%) |     17      10      40     16 |    6.80        0.00
+POST     /orders/{id}/pay [POST]                                                          209     0(0.00%) |     26      17     156     24 |    3.50        0.00
+GET      /orders/{id}/tickets [GET]                                                       207     0(0.00%) |     16      11      65     15 |    3.30        0.00
+VERIFY   issued tickets and QR                                                            207     0(0.00%) |      0       0       0      0 |    3.30        0.00
+QUEUE    order request end-to-end                                                         209     0(0.00%) |   1302    1050    1677   1300 |    3.50        0.00
+VERIFY   smoke payment                                                                    207     0(0.00%) |      0       0       0      0 |    3.30        0.00
+INBOX    webhook to settled order                                                         207     0(0.00%) |    255      40     310    250 |    3.30        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2729     0(0.00%) |    133       0    1677     18 |   43.20        0.00
+
+[2026-12-04 01:04:15,911] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'cancel_refunded': 212, 'held': 212, 'queued': 212, 'verify_ok': 424, 'webhook_accepted': 212}
+[2026-12-04 01:04:16,167] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+POST     /auth/login [setup]                                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+GET      /concerts                                                                        212     0(0.00%) |      5       2      24      3 |    3.43        0.00
+GET      /concerts/{id}/ticket-types [setup]                                                0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+POST     /concerts/{id}/waiting-room [POST]                                                20     0(0.00%) |     34      12      90     33 |    0.32        0.00
+POST     /mock-gateway/pay [POST]                                                         212     0(0.00%) |     15      10      49     14 |    3.43        0.00
+POST     /orders [POST]                                                                   212     0(0.00%) |     29      18      93     26 |    3.43        0.00
+GET      /orders/requests/{id} [GET]                                                      212     0(0.00%) |     18      12      55     17 |    3.43        0.00
+DELETE   /orders/{id} [DELETE]                                                            212     0(0.00%) |     34      25      81     33 |    3.43        0.00
+GET      /orders/{id} [settle poll]                                                       422     0(0.00%) |     17      10      40     16 |    6.83        0.00
+POST     /orders/{id}/pay [POST]                                                          212     0(0.00%) |     26      17     156     24 |    3.43        0.00
+GET      /orders/{id}/tickets [GET]                                                       212     0(0.00%) |     16      11      65     15 |    3.43        0.00
+VERIFY   issued tickets and QR                                                            212     0(0.00%) |      0       0       0      0 |    3.43        0.00
+QUEUE    order request end-to-end                                                         212     0(0.00%) |   1303    1050    1677   1300 |    3.43        0.00
+VERIFY   smoke payment                                                                    212     0(0.00%) |      0       0       0      0 |    3.43        0.00
+INBOX    webhook to settled order                                                         212     0(0.00%) |    255      40     310    250 |    3.43        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                      2774     0(0.00%) |    133       0    1677     18 |   44.92        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /concerts                                                                               3      4      5      7      9     16     21     23     24     24     24    212
+POST     /concerts/{id}/waiting-room [POST]                                                     33     38     61     62     63     91     91     91     91     91     91     20
+POST     /mock-gateway/pay [POST]                                                               14     15     16     17     21     23     36     43     49     49     49    212
+POST     /orders [POST]                                                                         26     28     30     32     37     65     88     91     94     94     94    212
+GET      /orders/requests/{id} [GET]                                                            17     18     20     21     25     32     39     45     55     55     55    212
+DELETE   /orders/{id} [DELETE]                                                                  33     35     38     39     45     49     55     59     81     81     81    212
+GET      /orders/{id} [settle poll]                                                             16     17     19     20     24     29     35     36     41     41     41    422
+POST     /orders/{id}/pay [POST]                                                                24     26     28     29     34     41     47     57    160    160    160    212
+GET      /orders/{id}/tickets [GET]                                                             15     17     18     18     21     25     32     42     66     66     66    212
+VERIFY   issued tickets and QR                                                                   0      0      0      0      0      0      0      0      0      0      0    212
+QUEUE    order request end-to-end                                                             1300   1400   1400   1400   1500   1500   1500   1600   1700   1700   1700    212
+VERIFY   smoke payment                                                                           0      0      0      0      0      0      0      0      0      0      0    212
+INBOX    webhook to settled order                                                              250    260    260    260    270    280    290    300    310    310    310    212
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                             18     25     31     36    260   1200   1400   1500   1600   1700   1700   2774
+
+Traceback (most recent call last):
+  File "src/gevent/greenlet.py", line 912, in gevent._gevent_cgreenlet.Greenlet.run
+  File "D:\Study\ktpm\Software_Architecture-main\.venv\Lib\site-packages\locust\stats.py", line 1166, in stats_writer
+    self.requests_csv_filehandle.seek(requests_csv_data_start)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+2026-12-03T18:04:16Z <Greenlet at 0x14fda8409a0: <bound method StatsCSVFileWriter.stats_writer of <locust.stats.StatsCSVFileWriter object at 0x0000014FDA838AD0>>> failed with ValueError
+
+[2026-12-04 01:04:16,182] LAPTOP-MH74U0DH/CRITICAL/locust.main: Unhandled exception in greenlet: <Greenlet at 0x14fda8409a0: <bound method StatsCSVFileWriter.stats_writer of <locust.stats.StatsCSVFileWriter object at 0x0000014FDA838AD0>>>
+Traceback (most recent call last):
+  File "src/gevent/greenlet.py", line 912, in gevent._gevent_cgreenlet.Greenlet.run
+  File "D:\Study\ktpm\Software_Architecture-main\.venv\Lib\site-packages\locust\stats.py", line 1166, in stats_writer
+    self.requests_csv_filehandle.seek(requests_csv_data_start)
+    ^^^^^^^
+ValueError: I/O operation on closed file.

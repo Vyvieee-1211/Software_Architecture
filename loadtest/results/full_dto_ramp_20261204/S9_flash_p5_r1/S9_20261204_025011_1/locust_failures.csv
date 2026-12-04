@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/concerts/{id}/waiting-room [POST],CatchResponseError('unexpected 0: '),2460,2026-12-03T19:51:54Z,2026-12-03T19:51:56Z

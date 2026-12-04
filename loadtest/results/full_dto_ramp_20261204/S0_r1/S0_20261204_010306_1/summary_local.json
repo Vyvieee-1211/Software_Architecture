@@ -1,0 +1,12 @@
+{
+  "node": "local",
+  "ready": 10,
+  "steady_started": 1796320994.149769,
+  "counters": {
+    "queued": 212,
+    "held": 212,
+    "webhook_accepted": 212,
+    "verify_ok": 424,
+    "cancel_refunded": 212
+  }
+}

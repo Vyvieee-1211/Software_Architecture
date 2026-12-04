@@ -1,0 +1,49 @@
+{
+  "scenario": "S9",
+  "status": "FAIL",
+  "http_requests": 6603,
+  "http_failures": 2456,
+  "failure_ratio": 0.3719521429653188,
+  "counters": {
+    "http_0": 2456,
+    "queued": 544,
+    "held": 205,
+    "flash_quantity": 500,
+    "SoldOut": 339
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 3000,
+      "p50_ms": 2553.2863000007637,
+      "p95_ms": 5088.740199998938,
+      "p99_ms": 7313.93559999924
+    },
+    "POST /orders [POST flash]": {
+      "count": 544,
+      "p50_ms": 2208.9538000000175,
+      "p95_ms": 2721.438099999432,
+      "p99_ms": 2766.60720000109
+    },
+    "QUEUE order request end-to-end": {
+      "count": 544,
+      "p50_ms": 18889.186500000505,
+      "p95_ms": 23961.376199998995,
+      "p99_ms": 24299.99189999944
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 3059,
+      "p50_ms": 639.3016999991232,
+      "p95_ms": 2587.527300000147,
+      "p99_ms": 2728.9972999988095
+    }
+  },
+  "scenario_checks": {
+    "checks": {},
+    "evidence": {},
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

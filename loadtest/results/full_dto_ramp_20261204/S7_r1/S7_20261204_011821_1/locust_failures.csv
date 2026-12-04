@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+VERIFY,webhook x5 one accepted four duplicate,AssertionError('webhook x5 one accepted four duplicate'),18,2026-12-03T18:19:03Z,2026-12-03T18:19:03Z
+POST,/concerts/{id}/waiting-room [POST],CatchResponseError('unexpected 0: '),3,2026-12-03T18:18:39Z,2026-12-03T18:18:39Z
+POST,/payments/webhook [POST x5],CatchResponseError('unexpected 0'),72,2026-12-03T18:19:03Z,2026-12-03T18:19:03Z

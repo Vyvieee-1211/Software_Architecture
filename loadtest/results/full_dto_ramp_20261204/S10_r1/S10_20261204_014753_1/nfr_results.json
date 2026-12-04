@@ -1,0 +1,143 @@
+{
+  "scenario": "S10",
+  "status": "FAIL",
+  "http_requests": 141015,
+  "http_failures": 5561,
+  "failure_ratio": 0.03943552104386058,
+  "counters": {
+    "queued": 5583,
+    "held": 4490,
+    "abandoned": 916,
+    "webhook_accepted": 3444,
+    "paid": 191,
+    "verify_ok": 191,
+    "settle_timeout": 3236,
+    "http_503": 222,
+    "HoldLimitExceeded": 215,
+    "SoldOut": 18072,
+    "http_0": 75
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "GET /concerts/{id}/ticket-types": {
+      "count": 32141,
+      "p50_ms": 1717.5165999997262,
+      "p95_ms": 3116.5626000001794,
+      "p99_ms": 3505.353099999411
+    },
+    "GET /concerts": {
+      "count": 13783,
+      "p50_ms": 1712.4942000009469,
+      "p95_ms": 3118.4531999988394,
+      "p99_ms": 3639.2964999995456
+    },
+    "GET /orders/me": {
+      "count": 4624,
+      "p50_ms": 2818.4087999998155,
+      "p95_ms": 5113.44310000095,
+      "p99_ms": 5605.5649000009
+    },
+    "GET /concerts/{id}": {
+      "count": 13632,
+      "p50_ms": 1708.5660000011558,
+      "p95_ms": 3109.023099999831,
+      "p99_ms": 3420.9891999998945
+    },
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 10988,
+      "p50_ms": 5334.526699998605,
+      "p95_ms": 6262.60849999926,
+      "p99_ms": 6828.375600000072
+    },
+    "POST /orders [POST]": {
+      "count": 22374,
+      "p50_ms": 3401.8797000007908,
+      "p95_ms": 6053.343900000982,
+      "p99_ms": 6598.985399999947
+    },
+    "QUEUE order request end-to-end": {
+      "count": 5583,
+      "p50_ms": 45468.61280000121,
+      "p95_ms": 60233.05149999942,
+      "p99_ms": 62498.58940000013
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 23547,
+      "p50_ms": 5637.548099999549,
+      "p95_ms": 6391.106500001115,
+      "p99_ms": 6656.079699998372
+    },
+    "POST /orders/{id}/pay [POST]": {
+      "count": 3574,
+      "p50_ms": 5679.202699999223,
+      "p95_ms": 6605.480599999282,
+      "p99_ms": 6779.224099998828
+    },
+    "POST /mock-gateway/pay [POST]": {
+      "count": 3492,
+      "p50_ms": 4704.928099999961,
+      "p95_ms": 5352.434000000358,
+      "p99_ms": 5538.295500000459
+    },
+    "GET /orders/{id} [settle poll]": {
+      "count": 9225,
+      "p50_ms": 4703.406099999484,
+      "p95_ms": 5355.164000000514,
+      "p99_ms": 5531.149799999184
+    },
+    "INBOX webhook to settled order": {
+      "count": 3444,
+      "p50_ms": 19032.334600000468,
+      "p95_ms": 20142.533500000354,
+      "p99_ms": 25590.176200001224
+    },
+    "VERIFY issued tickets and QR": {
+      "count": 191,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/{id}/tickets [GET]": {
+      "count": 191,
+      "p50_ms": 4698.864899999535,
+      "p95_ms": 5216.650400001527,
+      "p99_ms": 5523.228000000017
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "paid_ratio_approximately_72_percent": false,
+      "queue_and_abandoned_holds_drained": true,
+      "fault_was_injected": true,
+      "503_has_retry_after": true,
+      "no_timeout_or_unexpected_status_during_outage": true,
+      "normal_window_error_ratio_at_most_1_percent": true,
+      "recovery_under_15s": true,
+      "circuit_open_and_closed_logged": true
+    },
+    "evidence": {
+      "webhook_to_qr": {
+        "samples": 3095,
+        "p95_ms": 137190.072
+      },
+      "paid_per_successful_hold_ratio": 0.04253897550111359,
+      "fault_timestamps": {
+        "stop_requested": 1796323893.3072596,
+        "stop_completed": 1796323894.2901847,
+        "start_completed": 1796323904.9398563,
+        "db_ready": 1796323905.9687374
+      },
+      "503_by_error_code_after_fault_start": {
+        "DatabaseUnavailable": 1768
+      },
+      "outage_unexpected_errors": 0,
+      "normal_window_errors": 557,
+      "normal_window_requests": 132420,
+      "recovery_seconds_after_db_ready": 0.027312040328979492
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

@@ -106,7 +106,8 @@ Mỗi lượt có thư mục `loadtest/results/Sx_<time>_<repeat>/`:
 Chỉ các lỗi nghiệp vụ được định danh và có mã HTTP đúng mới được chấp nhận;
 400/409 bất kỳ không tự được tính thành công. Queue báo lỗi bất ngờ, quá hạn chờ,
 kiểm tra retry/webhook sai hoặc script exception đều được ghi nhận.
-HTTP throughput cần đọc Locust stats theo HTTP method; không cộng QUEUE/VERIFY/SWEEPER vào RPS HTTP.
+Trong báo cáo tổng hợp, throughput và tỷ lệ lỗi HTTP lấy từ các phương thức HTTP trong `requests_*.csv`.
+Các mẫu QUEUE, INBOX, WAITING, VERIFY và SWEEPER được đo riêng.
 
 `scenario_checks.json` ghi phép đối chiếu chi tiết. S4 lấy mẫu trực tiếp `remaining` qua SQL
 trong `remaining.csv`, đo thời gian hồi kho sau expires_at. S6 đếm lời gọi mock refund từ
@@ -140,7 +141,7 @@ Tham khảo API sự kiện/phân tán: https://docs.locust.io/en/stable/api.htm
 
 ```powershell
 $env:DATABASE_URL = 'postgresql+psycopg://concert:concert@localhost:5432/concert'
-.\.venv\Scripts\python.exe -m loadtest.suite --output loadtest/results/full_standard_20261117
+.\.venv\Scripts\python.exe -m loadtest.suite
 ```
 
 Bộ chuẩn gồm 48 lượt với một API worker và pool 20 + 10. S0–S8 và S10 mỗi kịch bản ba lượt. S9 gồm hai workload
@@ -154,8 +155,20 @@ chỉ xác thực tối đa hai user cùng lúc, thời gian setup tối đa 1.8
 master phát lệnh mở rào chung; pha steady giữ nguyên tải và thời lượng trong bảng.
 Các workload funnel chờ queue rỗng và sweeper hết các đơn bỏ sau khi ngừng tải (drain tối đa
 900s); mẫu drain không tính vào percentile steady. Vì vậy toàn bộ bộ chuẩn mất nhiều giờ.
-`progress.json` và `summary.md` được cập nhật sau mỗi lượt; S9 có `scalability.csv` và
-`scalability.svg` vẽ trung bình throughput và p95 POST /orders theo kích thước pool.
-Tiếp tục bộ bị ngắt bằng `--resume` nếu kế hoạch trùng khớp. Dùng thư mục đầu ra mới cho
-bộ chạy theo ma trận một API worker. Đặt file `stop-after-current` trong thư mục bộ chạy
-để ngừng sau lượt hiện tại. FAIL vẫn được giữ và bộ chạy tiếp tục sang lượt kế tiếp.
+Mặc định, bộ lưu log ở `loadtest/results/full_dto_ramp_YYYYMMDD/` theo mẫu đợt 18/11.
+Mỗi lượt có log điều phối như `S0_r1.log` và thư mục dữ liệu như `S0_r1/S0_<thời điểm>_1/`.
+Thư mục bộ chạy lưu `progress.json`, `summary.md`, `scalability.csv` và `scalability.svg`.
+Khi bộ chạy kết thúc hoặc dừng theo yêu cầu, báo cáo đầy đủ được lưu ở
+`outputs/kiem-tai-YYYYMMDD/Bao-cao-kiem-tai-tom-tat.md`. Thư mục của đợt chạy mới cùng ngày
+có thêm giờ, phút và giây trong tên. Có thể chỉ định vị trí bằng `--output` và `--report`.
+
+Tiếp tục bộ bị ngắt bằng `--resume --output <thư mục log>`. Bộ giữ các lượt đã có kết quả
+và ghi nối vào log điều phối nếu một lượt cần chạy lại. Đặt file `stop-after-current` trong
+thư mục bộ chạy để ngừng sau lượt hiện tại. FAIL vẫn được lưu và bộ chạy tiếp tục sang lượt kế tiếp.
+
+Tạo lại riêng báo cáo từ một thư mục đã có `progress.json` bằng lệnh sau. Có thể dùng lệnh này
+khi bộ đang chạy để tổng hợp các lượt đã xong. Chế độ này chỉ đọc log và tệp kết quả, không cần PostgreSQL.
+
+```powershell
+.\.venv\Scripts\python.exe -m loadtest.suite --report-only --output loadtest/results/full_dto_ramp_20261204
+```

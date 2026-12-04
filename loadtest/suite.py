@@ -7,10 +7,12 @@ import subprocess
 import sys
 import time
 
-import psycopg
-from psycopg import sql
-
+from loadtest.reporting import REPORT_NAME, read_json, request_counts, summarize_result, write_report
 from loadtest.run import ROOT
+from loadtest.scalability import write_scalability
+
+
+RESULT_PREFIX = "full_dto_ramp_"
 
 
 def jobs():
@@ -27,8 +29,6 @@ def jobs():
 
 
 def write_state(folder, state):
-    from loadtest.scalability import write_scalability
-    write_scalability(folder, state)
     temporary = folder / "progress.tmp"
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(folder / "progress.json")
@@ -43,68 +43,99 @@ def write_state(folder, state):
     lines += ["", "INCONCLUSIVE nghĩa là thiếu bằng chứng để kết luận đạt đầy đủ tiêu chí.",
               "Chi tiết từng lượt nằm trong các thư mục cùng tên kịch bản."]
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_scalability(folder, state)
+
+
+def record_result(folder, job):
+    for result_path in sorted((folder / job["name"]).glob("*/nfr_results.json"), reverse=True):
+        try:
+            result = read_json(result_path)
+        except json.JSONDecodeError:
+            # Lượt bị ngắt có thể dừng giữa chừng khi đang ghi JSON.
+            continue
+        if "status" in result:
+            job.update(status=result["status"], result_path=result_path.relative_to(folder).as_posix(),
+                       result=summarize_result(result, request_counts(result_path.parent)))
+            return True
+    return False
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="Thư mục log, mặc định loadtest/results/full_dto_ramp_YYYYMMDD")
+    parser.add_argument("--report", type=Path, help="Đường dẫn báo cáo Markdown tổng hợp")
     parser.add_argument("--locust-workers", type=int, default=4)
     parser.add_argument("--api-port", type=int, default=8004)
-    parser.add_argument("--resume", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true", help="Tiếp tục các lượt chưa có kết quả")
+    mode.add_argument("--report-only", action="store_true", help="Đọc kết quả đã lưu để viết báo cáo")
     args = parser.parse_args()
-    folder = args.output.resolve()
-    plan = list(jobs())
-    folder.mkdir(parents=True, exist_ok=args.resume)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    base_url = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
+    folder = args.output or ROOT / "loadtest" / "results" / f"{RESULT_PREFIX}{stamp[:8]}"
+    if not args.output and not (args.resume or args.report_only) and folder.exists():
+        folder = folder.with_name(f"{RESULT_PREFIX}{stamp}")
+    folder = folder.resolve()
+    report = args.report or ROOT / "outputs" / f"kiem-tai-{folder.name.removeprefix(RESULT_PREFIX)}" / REPORT_NAME
+    report = report.resolve()
+    if args.resume or args.report_only:
+        state = read_json(folder / "progress.json")
+        if not state:
+            parser.error(f"Không tìm thấy progress.json trong {folder}")
+    if args.report_only:
+        write_report(folder, state, report)
+        print(f"Báo cáo tổng hợp đã lưu tại {report}")
+        return
+
+    import psycopg
+    from psycopg import sql
+    from sqlalchemy.engine import make_url
+
+    plan = list(jobs())
+    database_url = os.environ["DATABASE_URL"]
+    base_url = database_url.replace("postgresql+psycopg://", "postgresql://")
     if args.resume:
-        state = json.loads((folder / "progress.json").read_text(encoding="utf-8"))
         if [(job["name"], job["arguments"]) for job in state["jobs"]] != plan:
             parser.error("Thư mục này dùng kế hoạch cũ. Hãy chọn thư mục mới cho bộ chạy một API worker.")
         state["status"] = "RUNNING"
     else:
+        folder.mkdir(parents=True)
         state = {"started_at": time.time(), "status": "RUNNING", "jobs": [
             {"name": name, "arguments": extra, "status": "PENDING"} for name, extra in plan]}
     write_state(folder, state)
     for index, job in enumerate(state["jobs"], 1):
         if job["status"] not in {"PENDING", "RUNNING"}:
             continue
+        if job["status"] == "RUNNING" and record_result(folder, job):
+            job["finished_at"] = time.time()
+            write_state(folder, state)
+            continue
         if (folder / "stop-after-current").exists():
             state["status"] = "STOPPED"
             break
-        job.update(status="RUNNING", started_at=time.time())
+        database = f"loadtest_{stamp}_{index:02d}"
+        job.update(status="RUNNING", started_at=time.time(), database=database)
         state["current"] = job["name"]
         write_state(folder, state)
         print(f"START {index}/{len(state['jobs'])}: {job['name']}", flush=True)
         try:
-            database = f"loadtest_{stamp}_{index:02d}"
             # Mỗi lượt một DB mới: yêu cầu pending và sweeper từ lượt trước không ảnh hưởng lượt sau.
             with psycopg.connect(base_url, autocommit=True, connect_timeout=10) as conn:
                 conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
             # Runner dùng URL SQLAlchemy; thông tin tài khoản không được ghi vào manifest.
-            from sqlalchemy.engine import make_url
-            url = str(make_url(os.environ["DATABASE_URL"]).set(database=database).render_as_string(hide_password=False))
+            url = make_url(database_url).set(database=database).render_as_string(hide_password=False)
             env = dict(os.environ, DATABASE_URL=url, LOADTEST_DATABASE_URL=url,
                        PAYMENT_WEBHOOK_SECRET="dev-payment-secret-change-me", PYTHONIOENCODING="utf-8",
                        SETUP_TIMEOUT_SECONDS="1800", DB_MAX_OVERFLOW="10", DB_POOL_TIMEOUT_SECONDS="2")
-            job["database"] = database
             scenario = job["name"].split("_")[0]
             locust_workers = 1 if scenario == "S0" else args.locust_workers
             command = [sys.executable, "-m", "loadtest.run", scenario, "--start-api", "--prepare",
                        "--api-port", str(args.api_port), "--host", f"http://127.0.0.1:{args.api_port}",
                        "--locust-workers", str(locust_workers), "--output", str(folder / job["name"])] + job["arguments"]
-            with (folder / f"{job['name']}.log").open("w", encoding="utf-8") as log:
+            with (folder / f"{job['name']}.log").open("a", encoding="utf-8") as log:
                 completed = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             job["exit_code"] = completed.returncode
-            results = sorted((folder / job["name"]).glob("*/nfr_results.json"))
-            if results:
-                result = json.loads(results[-1].read_text(encoding="utf-8"))
-                job["result_path"] = str(results[-1].relative_to(folder))
-                job["result"] = {key: result[key] for key in (
-                    "status", "http_requests", "http_failures", "failure_ratio", "counters", "inventory_ok")}
-                job["status"] = result["status"]
-            else:
+            if not record_result(folder, job):
                 job["status"] = "ERROR"
                 job["error"] = "Không có nfr_results.json; xem log của lượt chạy."
         except Exception as exc:
@@ -118,6 +149,8 @@ def main():
     state["finished_at"] = time.time()
     state.pop("current", None)
     write_state(folder, state)
+    write_report(folder, state, report)
+    print(f"Báo cáo tổng hợp đã lưu tại {report}")
 
 
 if __name__ == "__main__":

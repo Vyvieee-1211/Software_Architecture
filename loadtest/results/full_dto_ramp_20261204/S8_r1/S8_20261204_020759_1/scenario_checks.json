@@ -1,0 +1,79 @@
+{
+  "checks": {
+    "paid_ratio_approximately_72_percent": true,
+    "queue_and_abandoned_holds_drained": true,
+    "endpoint_p95_drift_at_most_20_percent": true,
+    "api_rss_observed_stable": null,
+    "pg_connections_observed_bounded": true
+  },
+  "evidence": {
+    "webhook_to_qr": {
+      "samples": 4280,
+      "p95_ms": 14314.278
+    },
+    "paid_per_successful_hold_ratio": 0.6758399459733243,
+    "latency_first_last_5m": {
+      "GET /concerts": {
+        "first_p95_ms": 931.6673000012088,
+        "last_p95_ms": 229.7089000003325,
+        "ratio": 0.24655679124944546
+      },
+      "GET /concerts/{id}/ticket-types": {
+        "first_p95_ms": 931.8837000009808,
+        "last_p95_ms": 233.71509999924456,
+        "ratio": 0.2507985706789362
+      },
+      "GET /orders/me": {
+        "first_p95_ms": 1520.6765999992058,
+        "last_p95_ms": 391.1592999993445,
+        "ratio": 0.2572271448114272
+      },
+      "GET /concerts/{id}": {
+        "first_p95_ms": 925.5078000005597,
+        "last_p95_ms": 224.36969999944267,
+        "ratio": 0.24242875100491534
+      },
+      "POST /concerts/{id}/waiting-room [POST]": {
+        "first_p95_ms": 1756.4542000000074,
+        "last_p95_ms": 448.1465999997454,
+        "ratio": 0.25514277571242305
+      },
+      "POST /orders [POST]": {
+        "first_p95_ms": 1806.2750000008236,
+        "last_p95_ms": 449.9641000002157,
+        "ratio": 0.2491116247526044
+      },
+      "GET /orders/requests/{id} [GET]": {
+        "first_p95_ms": 1783.192400000189,
+        "last_p95_ms": 550.9802999986277,
+        "ratio": 0.30898533439160536
+      },
+      "POST /orders/{id}/pay [POST]": {
+        "first_p95_ms": 1806.5062999994552,
+        "last_p95_ms": 466.9873999991978,
+        "ratio": 0.2585030564240704
+      },
+      "POST /mock-gateway/pay [POST]": {
+        "first_p95_ms": 1495.121799998742,
+        "last_p95_ms": 431.5783999991254,
+        "ratio": 0.2886576866175642
+      },
+      "GET /orders/{id} [settle poll]": {
+        "first_p95_ms": 1532.2887000002083,
+        "last_p95_ms": 451.95809999859193,
+        "ratio": 0.29495623115835184
+      },
+      "GET /orders/{id}/tickets [GET]": {
+        "first_p95_ms": 1518.3685000010883,
+        "last_p95_ms": 385.23150000037276,
+        "ratio": 0.2537141016822311
+      }
+    },
+    "api_rss_median_ratio_last_first": 2.95304275102081,
+    "pg_connections_first_last_median": [
+      24.0,
+      21
+    ]
+  },
+  "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+}

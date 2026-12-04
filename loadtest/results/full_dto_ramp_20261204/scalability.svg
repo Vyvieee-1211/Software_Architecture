@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="730" viewBox="0 0 820 730">
+<rect width="820" height="730" fill="white"/>
+<g font-family="Arial,sans-serif" font-size="13" fill="#172033">
+<text x="45" y="26" font-size="20">S9: trung bình theo kích thước pool với một API worker</text>
+<text x="55" y="65">HTTP requests / giây</text>
+<path d="M80 80 V305 H750" fill="none" stroke="#94a3b8"/>
+<text x="12" y="309.0">0.0</text>
+<text x="12" y="252.8">68.6</text>
+<text x="12" y="196.5">137.2</text>
+<text x="12" y="140.2">205.9</text>
+<text x="12" y="84.0">274.5</text>
+<text x="122" y="328">5</text>
+<text x="412" y="328">10</text>
+<text x="702" y="328">20</text>
+<circle cx="130" cy="216.5" r="4" fill="#2563eb"/>
+<circle cx="420" cy="216.8" r="4" fill="#2563eb"/>
+<circle cx="710" cy="216.5" r="4" fill="#2563eb"/>
+<polyline points="130,216.5 420,216.8 710,216.5" stroke="#2563eb" fill="none" stroke-width="2"/>
+<circle cx="130" cy="144.6" r="4" fill="#059669"/>
+<circle cx="420" cy="116.7" r="4" fill="#059669"/>
+<circle cx="710" cy="100.5" r="4" fill="#059669"/>
+<polyline points="130,144.6 420,116.7 710,100.5" stroke="#059669" fill="none" stroke-width="2"/>
+<text x="55" y="385">p95 POST /orders (ms)</text>
+<path d="M80 400 V625 H750" fill="none" stroke="#94a3b8"/>
+<text x="12" y="629.0">0.0</text>
+<text x="12" y="572.8">1926.5</text>
+<text x="12" y="516.5">3853.0</text>
+<text x="12" y="460.2">5779.5</text>
+<text x="12" y="404.0">7706.0</text>
+<text x="122" y="648">5</text>
+<text x="412" y="648">10</text>
+<text x="702" y="648">20</text>
+<circle cx="130" cy="530.7" r="4" fill="#2563eb"/>
+<circle cx="420" cy="535.3" r="4" fill="#2563eb"/>
+<circle cx="710" cy="544.9" r="4" fill="#2563eb"/>
+<polyline points="130,530.7 420,535.3 710,544.9" stroke="#2563eb" fill="none" stroke-width="2"/>
+<circle cx="130" cy="420.5" r="4" fill="#059669"/>
+<circle cx="420" cy="441.5" r="4" fill="#059669"/>
+<circle cx="710" cy="458.4" r="4" fill="#059669"/>
+<polyline points="130,420.5 420,441.5 710,458.4" stroke="#059669" fill="none" stroke-width="2"/>
+<text x="90" y="710" fill="#2563eb">flash</text>
+<text x="190" y="710" fill="#059669">funnel</text>
+<text x="290" y="710">Đối chiếu số lượt, lỗi và CPU DB trong scalability.csv.</text>
+</g></svg>

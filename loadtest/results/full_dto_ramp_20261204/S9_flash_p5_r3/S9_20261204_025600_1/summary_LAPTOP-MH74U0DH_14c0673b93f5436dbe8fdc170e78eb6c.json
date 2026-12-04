@@ -1,0 +1,12 @@
+{
+  "node": "LAPTOP-MH74U0DH_14c0673b93f5436dbe8fdc170e78eb6c",
+  "ready": 750,
+  "steady_started": 1796327864.3595638,
+  "counters": {
+    "http_0": 581,
+    "queued": 169,
+    "held": 69,
+    "flash_quantity": 158,
+    "SoldOut": 100
+  }
+}

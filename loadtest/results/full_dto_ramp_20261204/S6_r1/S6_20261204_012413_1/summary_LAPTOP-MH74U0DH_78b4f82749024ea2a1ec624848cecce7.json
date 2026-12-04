@@ -1,0 +1,17 @@
+{
+  "node": "LAPTOP-MH74U0DH_78b4f82749024ea2a1ec624848cecce7",
+  "ready": 50,
+  "steady_started": 1796322270.585725,
+  "counters": {
+    "queued": 125,
+    "held": 125,
+    "cancel_cancelled": 68,
+    "verify_fail": 36,
+    "cancel_held_cases": 50,
+    "verify_ok": 99,
+    "webhook_accepted": 75,
+    "cancel_refunded": 69,
+    "refund_paid_cases": 50,
+    "expiry_race_cases": 25
+  }
+}

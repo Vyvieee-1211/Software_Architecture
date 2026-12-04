@@ -1,0 +1,55 @@
+{
+  "scenario": "S2",
+  "status": "FAIL",
+  "http_requests": 6475,
+  "http_failures": 2467,
+  "failure_ratio": 0.381003861003861,
+  "counters": {
+    "http_0": 2467,
+    "queued": 533,
+    "held": 197,
+    "flash_quantity": 500,
+    "SoldOut": 336
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 3000,
+      "p50_ms": 2709.5062999997026,
+      "p95_ms": 5513.130500000443,
+      "p99_ms": 8034.093300000677
+    },
+    "POST /orders [POST flash]": {
+      "count": 533,
+      "p50_ms": 2260.219999999208,
+      "p95_ms": 2988.702199999352,
+      "p99_ms": 3006.488199999694
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 2942,
+      "p50_ms": 835.8579999994618,
+      "p95_ms": 2835.8488999992915,
+      "p99_ms": 2966.8707000000722
+    },
+    "QUEUE order request end-to-end": {
+      "count": 533,
+      "p50_ms": 20350.0111000003,
+      "p95_ms": 25449.02860000002,
+      "p99_ms": 25939.768499999445
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "no_duplicate_transaction_events": true,
+      "flash_exactly_500_held_no_paid": true
+    },
+    "evidence": {
+      "flash_held_quantity": 500,
+      "flash_paid_quantity": 0
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

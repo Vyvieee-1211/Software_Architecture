@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "no_duplicate_transaction_events": true,
+    "flash_exactly_500_held_no_paid": true
+  },
+  "evidence": {
+    "flash_held_quantity": 500,
+    "flash_paid_quantity": 0
+  },
+  "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+}

@@ -1,0 +1,7 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,/concerts/{id},"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",57,2026-12-03T18:28:26Z,2026-12-03T18:28:26Z
+INBOX,webhook to settled order,TimeoutError('settle timeout'),3455,2026-12-03T18:28:48Z,2026-12-03T18:35:36Z
+GET,/concerts/{id}/ticket-types,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",275,2026-12-03T18:28:24Z,2026-12-03T18:28:28Z
+GET,/concerts,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",123,2026-12-03T18:28:24Z,2026-12-03T18:28:28Z
+POST,/concerts/{id}/waiting-room [POST],CatchResponseError('unexpected 0: '),85,2026-12-03T18:28:26Z,2026-12-03T18:28:26Z
+GET,/orders/me,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",55,2026-12-03T18:28:24Z,2026-12-03T18:28:28Z

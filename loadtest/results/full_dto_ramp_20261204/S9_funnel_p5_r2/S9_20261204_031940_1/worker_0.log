@@ -1,0 +1,5 @@
+[2026-12-04 03:19:46,323] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 03:19:47,425] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: funnel | concert 1 | hạng vé 1
+[2026-12-04 03:30:20,930] LAPTOP-MH74U0DH/INFO/locust.runners: Got quit message from master, shutting down...
+[2026-12-04 03:30:25,230] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'HoldLimitExceeded': 90, 'SoldOut': 3545, 'abandoned': 235, 'held': 1132, 'http_0': 26, 'paid': 46, 'queued': 1462, 'settle_timeout': 849, 'verify_ok': 46, 'webhook_accepted': 897}
+[2026-12-04 03:30:25,237] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 0)

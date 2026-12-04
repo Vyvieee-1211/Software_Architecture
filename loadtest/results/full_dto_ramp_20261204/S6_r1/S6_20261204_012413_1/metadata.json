@@ -1,0 +1,41 @@
+{
+  "scenario": "S6",
+  "workload": "contention",
+  "users": 200,
+  "spawn_rate": 20,
+  "steady_seconds": 180,
+  "locust_workers": 4,
+  "repeat": 1,
+  "api_workers": 1,
+  "db_pool_size": 20,
+  "inject_db_outage": false,
+  "iteration": 1,
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.3 (tags/v3.14.3:323c59a, Feb  3 2026, 16:04:56) [MSC v.1944 64 bit (AMD64)]",
+  "host": "http://127.0.0.1:8006",
+  "source_hashes": {
+    "assessment.py": "1e9237196db5ba0c6a99875591a1e4f7a0eec1845e614714f4ab02baff030dda",
+    "instrumented.py": "bc1768a0c743afc17c384f34c131ede0ad3f61c18344f0fd56d44fa8e42781de",
+    "locustfile.py": "8332976f460442a96011413d0bc5cf5ece354c47209df01a3870ea46a9c54e2f",
+    "monitoring.py": "1710f6d512bf958d5a3dfabf4b182a057a0fb72ec8564be29c60f85bc82d3227",
+    "prepare.py": "2311ad4448632ae129363d8791a558140175db96e080cb17bc1cc5a03ee72092",
+    "run.py": "078371a21177d3ee5de59b5e2dca1edb141d6942dd73cfedb7339b61b99b1bfc",
+    "runtime.py": "166b772ee1e713fe0d21b0079714d1fecbd938c91cf0cbad7c068b07cb3063b1",
+    "run_s1.py": "78bae4c528706347202c5729eb2c88acc167ff22fb7db2fc5ba25926dd1597be",
+    "scalability.py": "517b7ddb302329782d24f398e9f871b767f4f8ba9c64fdf94c6526f24fc2847e",
+    "suite.py": "f5c845a4cbd94b438b09079e0f6fb1ec9d127d109c5b107be98081d50ff55c75"
+  },
+  "git_commit": "d45c1b0a1bd6915e736ef0678f59be9806c73c0c",
+  "api_platform": "Windows-11-10.0.26200-SP0",
+  "api_container": null,
+  "db_container": "sa-load-main-20261204-db-1",
+  "db_max_overflow": 10,
+  "db_pool_timeout_seconds": 2.0,
+  "fixture": {
+    "CONCERT_ID": "1",
+    "TICKET_TYPE_ID": "1",
+    "HOLD_MINUTES": "1",
+    "HOLD_SWEEP_INTERVAL_SECONDS": "5"
+  },
+  "auth_setup": "T\u00e0i kho\u1ea3n seed tr\u01b0\u1edbc pha \u0111o; \u0111\u0103ng nh\u1eadp API th\u1eadt, bcrypt chu\u1ea9n; t\u1ed1i \u0111a 2 login \u0111\u1ed3ng th\u1eddi/worker."
+}

@@ -1,0 +1,848 @@
+{
+  "status": "FINISHED",
+  "commit": "d45c1b0a1bd6915e736ef0678f59be9806c73c0c",
+  "jobs": [
+    {
+      "name": "S0_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "PASS",
+      "result_path": "S0_r1/S0_20261204_010306_1/nfr_results.json",
+      "result": {
+        "status": "PASS",
+        "http_requests": 1886,
+        "http_failures": 0,
+        "failure_ratio": 0.0,
+        "counters": {
+          "queued": 212,
+          "held": 212,
+          "webhook_accepted": 212,
+          "verify_ok": 424,
+          "cancel_refunded": 212
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S1_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "result_path": "S1_r1/S1_20261204_011005_1/nfr_results.json",
+      "result": {
+        "status": "FAIL",
+        "http_requests": 113872,
+        "http_failures": 0,
+        "failure_ratio": 0.0,
+        "counters": {},
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S2_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "result_path": "S2_r1/S2_20261204_011245_1/nfr_results.json",
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6475,
+        "http_failures": 2467,
+        "failure_ratio": 0.381003861003861,
+        "counters": {
+          "http_0": 2467,
+          "queued": 533,
+          "held": 197,
+          "flash_quantity": 500,
+          "SoldOut": 336
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S3_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796322462.1898506,
+      "database": "main_261204_012057_03",
+      "exit_code": 1,
+      "result_path": "S3_r1/S3_20261204_012742_1/nfr_results.json",
+      "finished_at": 1796323673.624363,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 140298,
+        "http_failures": 595,
+        "failure_ratio": 0.0042409727864973126,
+        "counters": {
+          "queued": 5673,
+          "held": 4477,
+          "http_0": 85,
+          "abandoned": 869,
+          "webhook_accepted": 3608,
+          "paid": 136,
+          "verify_ok": 136,
+          "settle_timeout": 3455,
+          "HoldLimitExceeded": 222,
+          "SoldOut": 19660
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S4_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796322057.0968852,
+      "database": "main_261204_012057_01",
+      "exit_code": 1,
+      "result_path": "S4_r1/S4_20261204_012057_1/nfr_results.json",
+      "finished_at": 1796322252.8937688,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 18032,
+        "http_failures": 6,
+        "failure_ratio": 0.0003327417923691216,
+        "counters": {
+          "http_0": 6,
+          "queued": 494,
+          "held": 494,
+          "verify_ok": 494,
+          "expired": 494
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S5_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "result_path": "S5_r1/S5_20261204_011545_1/nfr_results.json",
+      "result": {
+        "status": "FAIL",
+        "http_requests": 17570,
+        "http_failures": 1055,
+        "failure_ratio": 0.06004553215708595,
+        "counters": {
+          "http_0": 1043,
+          "queued": 2346,
+          "verify_fail": 370,
+          "replayed": 4171,
+          "verify_ok": 1976,
+          "cancel_cancelled": 2107
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S6_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796322252.8946552,
+      "database": "main_261204_012057_02",
+      "exit_code": 1,
+      "result_path": "S6_r1/S6_20261204_012413_1/nfr_results.json",
+      "finished_at": 1796322462.1889303,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6580,
+        "http_failures": 1076,
+        "failure_ratio": 0.16352583586626138,
+        "counters": {
+          "queued": 500,
+          "held": 500,
+          "cancel_cancelled": 327,
+          "verify_fail": 158,
+          "cancel_held_cases": 200,
+          "verify_ok": 381,
+          "webhook_accepted": 300,
+          "cancel_refunded": 291,
+          "refund_paid_cases": 200,
+          "expiry_race_cases": 100
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S7_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "result_path": "S7_r1/S7_20261204_011821_1/nfr_results.json",
+      "result": {
+        "status": "FAIL",
+        "http_requests": 4042,
+        "http_failures": 75,
+        "failure_ratio": 0.01855517070757051,
+        "counters": {
+          "http_0": 3,
+          "queued": 300,
+          "held": 300,
+          "replay_cases": 300,
+          "verify_ok": 564,
+          "verify_fail": 18
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S8_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796324878.7273145,
+      "database": "main_261204_012057_05",
+      "exit_code": 1,
+      "result_path": "S8_r1/S8_20261204_020759_1/nfr_results.json",
+      "finished_at": 1796327411.0752132,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 560691,
+        "http_failures": 0,
+        "failure_ratio": 0.0,
+        "counters": {
+          "queued": 11201,
+          "held": 5923,
+          "webhook_accepted": 4737,
+          "paid": 4003,
+          "abandoned": 1186,
+          "verify_ok": 4003,
+          "settle_timeout": 305,
+          "HoldLimitExceeded": 2470,
+          "SoldOut": 120221
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p10_r1",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796331693.646319,
+      "database": "main_261204_012057_12",
+      "exit_code": 1,
+      "result_path": "S9_flash_p10_r1/S9_20261204_040133_1/nfr_results.json",
+      "finished_at": 1796331868.604882,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6379,
+        "http_failures": 2469,
+        "failure_ratio": 0.3870512619532842,
+        "counters": {
+          "http_0": 2469,
+          "queued": 531,
+          "held": 201,
+          "flash_quantity": 500,
+          "SoldOut": 330
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p10_r2",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796331868.6509917,
+      "database": "main_261204_012057_13",
+      "exit_code": 1,
+      "result_path": "S9_flash_p10_r2/S9_20261204_040428_1/nfr_results.json",
+      "finished_at": 1796332043.7612073,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6488,
+        "http_failures": 2459,
+        "failure_ratio": 0.37900739827373614,
+        "counters": {
+          "http_0": 2459,
+          "queued": 541,
+          "held": 199,
+          "flash_quantity": 500,
+          "SoldOut": 342
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p10_r3",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796332043.80697,
+      "database": "main_261204_012057_14",
+      "exit_code": 1,
+      "result_path": "S9_flash_p10_r3/S9_20261204_040724_1/nfr_results.json",
+      "finished_at": 1796332219.517815,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6501,
+        "http_failures": 2466,
+        "failure_ratio": 0.37932625749884635,
+        "counters": {
+          "http_0": 2466,
+          "queued": 534,
+          "held": 201,
+          "flash_quantity": 500,
+          "SoldOut": 333
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p20_r1",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796349989.9906425,
+      "resumed": true,
+      "database": "main_resume_261204_082618_03",
+      "exit_code": 1,
+      "result_path": "S9_flash_p20_r1/S9_20261204_090630_1/nfr_results.json",
+      "finished_at": 1796350163.3991196,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6320,
+        "http_failures": 2446,
+        "failure_ratio": 0.3870253164556962,
+        "counters": {
+          "http_0": 2446,
+          "queued": 554,
+          "held": 200,
+          "flash_quantity": 500,
+          "SoldOut": 354
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p20_r2",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796350163.4630694,
+      "resumed": true,
+      "database": "main_resume_261204_082618_04",
+      "exit_code": 1,
+      "result_path": "S9_flash_p20_r2/S9_20261204_090923_1/nfr_results.json",
+      "finished_at": 1796350338.4745896,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6603,
+        "http_failures": 2456,
+        "failure_ratio": 0.3719521429653188,
+        "counters": {
+          "http_0": 2456,
+          "queued": 544,
+          "held": 205,
+          "flash_quantity": 500,
+          "SoldOut": 339
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p20_r3",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796350338.5412276,
+      "resumed": true,
+      "database": "main_resume_261204_082618_05",
+      "exit_code": 1,
+      "result_path": "S9_flash_p20_r3/S9_20261204_091218_1/nfr_results.json",
+      "finished_at": 1796350514.0658839,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6500,
+        "http_failures": 2458,
+        "failure_ratio": 0.3781538461538462,
+        "counters": {
+          "http_0": 2458,
+          "queued": 542,
+          "held": 209,
+          "flash_quantity": 500,
+          "SoldOut": 333
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p5_r1",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796327411.076033,
+      "database": "main_261204_012057_06",
+      "exit_code": 1,
+      "result_path": "S9_flash_p5_r1/S9_20261204_025011_1/nfr_results.json",
+      "finished_at": 1796327584.912255,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6452,
+        "http_failures": 2460,
+        "failure_ratio": 0.38127712337259767,
+        "counters": {
+          "http_0": 2460,
+          "queued": 540,
+          "held": 203,
+          "flash_quantity": 500,
+          "SoldOut": 337
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p5_r2",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796327584.9251938,
+      "database": "main_261204_012057_07",
+      "exit_code": 1,
+      "result_path": "S9_flash_p5_r2/S9_20261204_025305_1/nfr_results.json",
+      "finished_at": 1796327760.0345373,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6522,
+        "http_failures": 2459,
+        "failure_ratio": 0.37703158540325055,
+        "counters": {
+          "http_0": 2459,
+          "queued": 541,
+          "held": 208,
+          "flash_quantity": 500,
+          "SoldOut": 333
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_flash_p5_r3",
+      "arguments": [
+        "--workload",
+        "flash",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796327760.0477974,
+      "database": "main_261204_012057_08",
+      "exit_code": 1,
+      "result_path": "S9_flash_p5_r3/S9_20261204_025600_1/nfr_results.json",
+      "finished_at": 1796327936.020772,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 6459,
+        "http_failures": 2464,
+        "failure_ratio": 0.38148320173401457,
+        "counters": {
+          "http_0": 2464,
+          "queued": 536,
+          "held": 204,
+          "flash_quantity": 500,
+          "SoldOut": 332
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p10_r1",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796332219.559613,
+      "database": "main_261204_012057_15",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p10_r1/S9_20261204_041019_1/nfr_results.json",
+      "finished_at": 1796333426.488237,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 133804,
+        "http_failures": 598,
+        "failure_ratio": 0.004469223640548863,
+        "counters": {
+          "queued": 5444,
+          "http_0": 79,
+          "held": 4406,
+          "abandoned": 883,
+          "webhook_accepted": 3523,
+          "paid": 205,
+          "verify_ok": 205,
+          "settle_timeout": 3297,
+          "HoldLimitExceeded": 189,
+          "SoldOut": 18557
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p10_r2",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796347578.0927458,
+      "resumed": true,
+      "database": "main_resume_261204_082618_01",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p10_r2/S9_20261204_082618_1/nfr_results.json",
+      "finished_at": 1796348792.0515742,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 136452,
+        "http_failures": 548,
+        "failure_ratio": 0.004016064257028112,
+        "counters": {
+          "queued": 5676,
+          "held": 4508,
+          "http_0": 72,
+          "abandoned": 949,
+          "webhook_accepted": 3559,
+          "paid": 110,
+          "verify_ok": 110,
+          "settle_timeout": 3437,
+          "HoldLimitExceeded": 268,
+          "SoldOut": 18923
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p10_r3",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "10"
+      ],
+      "status": "FAIL",
+      "started_at": 1796348792.1954257,
+      "resumed": true,
+      "database": "main_resume_261204_082618_02",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p10_r3/S9_20261204_084632_1/nfr_results.json",
+      "finished_at": 1796349989.9313385,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 143158,
+        "http_failures": 563,
+        "failure_ratio": 0.003932717696531106,
+        "counters": {
+          "queued": 5616,
+          "held": 4518,
+          "abandoned": 925,
+          "http_0": 75,
+          "webhook_accepted": 3593,
+          "paid": 197,
+          "verify_ok": 197,
+          "settle_timeout": 3382,
+          "HoldLimitExceeded": 241,
+          "SoldOut": 20533
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p20_r1",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796350514.1342885,
+      "resumed": true,
+      "database": "main_resume_261204_082618_06",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p20_r1/S9_20261204_091514_1/nfr_results.json",
+      "finished_at": 1796351710.7449687,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 148427,
+        "http_failures": 606,
+        "failure_ratio": 0.00408281512123805,
+        "counters": {
+          "queued": 5744,
+          "http_0": 85,
+          "held": 4556,
+          "abandoned": 906,
+          "webhook_accepted": 3650,
+          "paid": 218,
+          "verify_ok": 218,
+          "settle_timeout": 3405,
+          "HoldLimitExceeded": 257,
+          "SoldOut": 21244
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p20_r2",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796351710.818848,
+      "resumed": true,
+      "database": "main_resume_261204_082618_07",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p20_r2/S9_20261204_093511_1/nfr_results.json",
+      "finished_at": 1796352877.9831722,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 151978,
+        "http_failures": 527,
+        "failure_ratio": 0.003467607153666978,
+        "counters": {
+          "queued": 5585,
+          "http_0": 62,
+          "held": 4485,
+          "abandoned": 913,
+          "webhook_accepted": 3572,
+          "paid": 134,
+          "verify_ok": 134,
+          "settle_timeout": 3417,
+          "HoldLimitExceeded": 222,
+          "SoldOut": 22567
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p20_r3",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "20"
+      ],
+      "status": "FAIL",
+      "started_at": 1796352878.063192,
+      "resumed": true,
+      "database": "main_resume_261204_082618_08",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p20_r3/S9_20261204_095438_1/nfr_results.json",
+      "finished_at": 1796354074.5671937,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 148735,
+        "http_failures": 521,
+        "failure_ratio": 0.003502874239419101,
+        "counters": {
+          "queued": 5887,
+          "held": 4627,
+          "abandoned": 907,
+          "webhook_accepted": 3720,
+          "paid": 182,
+          "verify_ok": 182,
+          "settle_timeout": 3519,
+          "HoldLimitExceeded": 285,
+          "SoldOut": 21051,
+          "http_0": 76
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p5_r1",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796327936.0358684,
+      "database": "main_261204_012057_09",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p5_r1/S9_20261204_025856_1/nfr_results.json",
+      "finished_at": 1796329180.3538723,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 118127,
+        "http_failures": 667,
+        "failure_ratio": 0.005646465245032888,
+        "counters": {
+          "queued": 5813,
+          "http_0": 98,
+          "held": 4485,
+          "abandoned": 928,
+          "webhook_accepted": 3557,
+          "paid": 171,
+          "verify_ok": 171,
+          "settle_timeout": 3373,
+          "HoldLimitExceeded": 243,
+          "SoldOut": 14310
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p5_r2",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796329180.3724623,
+      "database": "main_261204_012057_10",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p5_r2/S9_20261204_031940_1/nfr_results.json",
+      "finished_at": 1796330434.5786414,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 117718,
+        "http_failures": 607,
+        "failure_ratio": 0.0051563906964100644,
+        "counters": {
+          "queued": 5827,
+          "http_0": 91,
+          "held": 4510,
+          "abandoned": 888,
+          "webhook_accepted": 3622,
+          "paid": 153,
+          "verify_ok": 153,
+          "settle_timeout": 3455,
+          "HoldLimitExceeded": 320,
+          "SoldOut": 14072
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S9_funnel_p5_r3",
+      "arguments": [
+        "--workload",
+        "funnel",
+        "--db-pool-size",
+        "5"
+      ],
+      "status": "FAIL",
+      "started_at": 1796330434.6055562,
+      "database": "main_261204_012057_11",
+      "exit_code": 1,
+      "result_path": "S9_funnel_p5_r3/S9_20261204_034034_1/nfr_results.json",
+      "finished_at": 1796331693.6031404,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 116284,
+        "http_failures": 737,
+        "failure_ratio": 0.006337931271714079,
+        "counters": {
+          "queued": 5951,
+          "http_0": 106,
+          "held": 4577,
+          "abandoned": 923,
+          "webhook_accepted": 3654,
+          "paid": 123,
+          "verify_ok": 123,
+          "settle_timeout": 3512,
+          "HoldLimitExceeded": 204,
+          "SoldOut": 13714
+        },
+        "inventory_ok": true
+      }
+    },
+    {
+      "name": "S10_r1",
+      "arguments": [
+        "--db-pool-size",
+        "20",
+        "--inject-db-outage"
+      ],
+      "status": "FAIL",
+      "started_at": 1796323673.6254113,
+      "database": "main_261204_012057_04",
+      "exit_code": 1,
+      "result_path": "S10_r1/S10_20261204_014753_1/nfr_results.json",
+      "finished_at": 1796324878.7263098,
+      "result": {
+        "status": "FAIL",
+        "http_requests": 137571,
+        "http_failures": 2325,
+        "failure_ratio": 0.016900364175589332,
+        "counters": {
+          "queued": 5583,
+          "held": 4490,
+          "abandoned": 916,
+          "webhook_accepted": 3444,
+          "paid": 191,
+          "verify_ok": 191,
+          "settle_timeout": 3236,
+          "http_503": 222,
+          "HoldLimitExceeded": 215,
+          "SoldOut": 18072,
+          "http_0": 75
+        },
+        "inventory_ok": true
+      }
+    }
+  ]
+}

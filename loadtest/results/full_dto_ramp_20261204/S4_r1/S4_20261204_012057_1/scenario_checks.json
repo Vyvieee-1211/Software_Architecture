@@ -1,0 +1,10 @@
+{
+  "checks": {
+    "remaining_restored_after_expiry_under_90s": true
+  },
+  "evidence": {
+    "stock_recovered_seconds_from_first_hold": 97.64241528511047,
+    "stock_recovered_seconds_after_last_expiry": 0.9695403575897217
+  },
+  "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+}

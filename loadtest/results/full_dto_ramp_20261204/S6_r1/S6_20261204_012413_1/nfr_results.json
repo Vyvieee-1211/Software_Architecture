@@ -1,0 +1,148 @@
+{
+  "scenario": "S6",
+  "status": "FAIL",
+  "http_requests": 6780,
+  "http_failures": 1076,
+  "failure_ratio": 0.15870206489675517,
+  "counters": {
+    "queued": 500,
+    "held": 500,
+    "cancel_cancelled": 327,
+    "verify_fail": 158,
+    "cancel_held_cases": 200,
+    "verify_ok": 381,
+    "webhook_accepted": 300,
+    "cancel_refunded": 291,
+    "refund_paid_cases": 200,
+    "expiry_race_cases": 100
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 300,
+      "p50_ms": 1284.721799998806,
+      "p95_ms": 3108.912700001383,
+      "p99_ms": 3288.168900000528
+    },
+    "POST /orders [POST]": {
+      "count": 500,
+      "p50_ms": 1755.9559000001173,
+      "p95_ms": 3843.284099999437,
+      "p99_ms": 4019.7506999993493
+    },
+    "QUEUE order request end-to-end": {
+      "count": 500,
+      "p50_ms": 7784.674500000619,
+      "p95_ms": 15868.168499999229,
+      "p99_ms": 17630.381200000556
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 802,
+      "p50_ms": 2691.8900000000576,
+      "p95_ms": 4051.255400001537,
+      "p99_ms": 4210.1533000004565
+    },
+    "DELETE /orders/{id} [DELETE x10 held]": {
+      "count": 2000,
+      "p50_ms": 5052.374799999598,
+      "p95_ms": 7646.885299998758,
+      "p99_ms": 8124.462199999471
+    },
+    "VERIFY cancel x10 held": {
+      "count": 200,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "POST /orders/{id}/pay [POST]": {
+      "count": 300,
+      "p50_ms": 2143.4289000007993,
+      "p95_ms": 3617.447800001173,
+      "p99_ms": 4097.238800000923
+    },
+    "POST /mock-gateway/pay [POST]": {
+      "count": 200,
+      "p50_ms": 2321.90890000129,
+      "p95_ms": 3125.48439999955,
+      "p99_ms": 3346.29379999933
+    },
+    "GET /orders/{id} [settle poll]": {
+      "count": 200,
+      "p50_ms": 2183.662200000981,
+      "p95_ms": 2980.7924999986426,
+      "p99_ms": 3107.13399999986
+    },
+    "INBOX webhook to settled order": {
+      "count": 200,
+      "p50_ms": 4550.129799999922,
+      "p95_ms": 5372.292700001708,
+      "p99_ms": 5491.626299999552
+    },
+    "DELETE /orders/{id} [DELETE x10 paid]": {
+      "count": 2000,
+      "p50_ms": 3906.967099999747,
+      "p95_ms": 5782.436899999084,
+      "p99_ms": 6118.173600001683
+    },
+    "VERIFY cancel x10 paid": {
+      "count": 200,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "POST /mock-gateway/pay [POST pay-vs-expire]": {
+      "count": 100,
+      "p50_ms": 17.00680000067223,
+      "p95_ms": 24.328600000444567,
+      "p99_ms": 28.44369999911578
+    },
+    "GET /orders/{id} [race result]": {
+      "count": 100,
+      "p50_ms": 17.50469999933557,
+      "p95_ms": 29.733699999269447,
+      "p99_ms": 47.85919999994803
+    },
+    "VERIFY pay vs expire": {
+      "count": 100,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "VERIFY issued tickets and QR": {
+      "count": 39,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/{id}/tickets [GET]": {
+      "count": 39,
+      "p50_ms": 15.573300001051393,
+      "p95_ms": 21.699499999158434,
+      "p99_ms": 25.802899999689544
+    },
+    "DELETE /orders/{id} [DELETE]": {
+      "count": 39,
+      "p50_ms": 34.873499998866464,
+      "p95_ms": 68.10279999990598,
+      "p99_ms": 139.71920000039972
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "no_duplicate_transaction_events": true,
+      "each_refund_gateway_called_once": true,
+      "no_extra_refund_gateway_calls": true
+    },
+    "evidence": {
+      "webhook_to_qr": {
+        "samples": 239,
+        "p95_ms": 1539.365
+      },
+      "mock_refund_call_count": 300
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

@@ -1,0 +1,9 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,/concerts/{id},"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",39,2026-12-04T01:27:02Z,2026-12-04T01:27:04Z
+INBOX,webhook to settled order,TimeoutError('settle timeout'),3437,2026-12-04T01:27:25Z,2026-12-04T01:34:29Z
+GET,/concerts/{id}/ticket-types,"ConnectionAbortedError(10053, 'An established connection was aborted by the software in your host machine', None, 10053, None)",1,2026-12-04T01:27:00Z,2026-12-04T01:27:00Z
+GET,/concerts/{id}/ticket-types,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",275,2026-12-04T01:27:02Z,2026-12-04T01:27:06Z
+GET,/concerts,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",119,2026-12-04T01:27:02Z,2026-12-04T01:27:06Z
+POST,/concerts/{id}/waiting-room [POST],CatchResponseError('unexpected 0: '),72,2026-12-04T01:27:04Z,2026-12-04T01:27:04Z
+GET,/orders/me,"ConnectionRefusedError(10061, '[WinError 10061] No connection could be made because the target machine actively refused it.')",41,2026-12-04T01:27:02Z,2026-12-04T01:27:05Z
+GET,/concerts,"ConnectionAbortedError(10053, 'An established connection was aborted by the software in your host machine', None, 10053, None)",1,2026-12-04T01:27:00Z,2026-12-04T01:27:00Z

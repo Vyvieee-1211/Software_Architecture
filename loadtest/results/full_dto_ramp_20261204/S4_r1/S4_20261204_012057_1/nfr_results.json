@@ -1,0 +1,72 @@
+{
+  "scenario": "S4",
+  "status": "FAIL",
+  "http_requests": 18032,
+  "http_failures": 6,
+  "failure_ratio": 0.00033274179236912155,
+  "counters": {
+    "http_0": 6,
+    "queued": 494,
+    "held": 494,
+    "verify_ok": 494,
+    "expired": 494
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 500,
+      "p50_ms": 3085.6965000002674,
+      "p95_ms": 6979.473399998824,
+      "p99_ms": 7321.191799999724
+    },
+    "POST /orders [POST abandon]": {
+      "count": 494,
+      "p50_ms": 2379.6628000000055,
+      "p95_ms": 3134.572000000844,
+      "p99_ms": 3177.711600001203
+    },
+    "QUEUE order request end-to-end": {
+      "count": 494,
+      "p50_ms": 23180.071200000384,
+      "p95_ms": 38709.921399999075,
+      "p99_ms": 40080.141399999775
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 2800,
+      "p50_ms": 1611.6068999999698,
+      "p95_ms": 2968.943300000319,
+      "p99_ms": 3107.167699999991
+    },
+    "GET /orders/{id} [expiry]": {
+      "count": 14238,
+      "p50_ms": 1117.905900000551,
+      "p95_ms": 1640.1349999996455,
+      "p99_ms": 1834.8609000004217
+    },
+    "SWEEPER expiry lag": {
+      "count": 494,
+      "p50_ms": 762.9356384277344,
+      "p95_ms": 2020.5557346343994,
+      "p99_ms": 2696.2807178497314
+    },
+    "VERIFY sweeper lag < 10s": {
+      "count": 494,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "remaining_restored_after_expiry_under_90s": true
+    },
+    "evidence": {
+      "stock_recovered_seconds_from_first_hold": 97.64241528511047,
+      "stock_recovered_seconds_after_last_expiry": 0.9695403575897217
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

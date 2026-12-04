@@ -1,0 +1,33 @@
+{
+  "checks": {
+    "paid_ratio_approximately_72_percent": false,
+    "queue_and_abandoned_holds_drained": true,
+    "fault_was_injected": true,
+    "503_has_retry_after": true,
+    "no_timeout_or_unexpected_status_during_outage": true,
+    "normal_window_error_ratio_at_most_1_percent": true,
+    "recovery_under_15s": true,
+    "circuit_open_and_closed_logged": true
+  },
+  "evidence": {
+    "webhook_to_qr": {
+      "samples": 3095,
+      "p95_ms": 137190.072
+    },
+    "paid_per_successful_hold_ratio": 0.04253897550111359,
+    "fault_timestamps": {
+      "stop_requested": 1796323893.3072596,
+      "stop_completed": 1796323894.2901847,
+      "start_completed": 1796323904.9398563,
+      "db_ready": 1796323905.9687374
+    },
+    "503_by_error_code_after_fault_start": {
+      "DatabaseUnavailable": 1768
+    },
+    "outage_unexpected_errors": 0,
+    "normal_window_errors": 557,
+    "normal_window_requests": 132420,
+    "recovery_seconds_after_db_ready": 0.027312040328979492
+  },
+  "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+}

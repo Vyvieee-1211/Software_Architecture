@@ -4,31 +4,37 @@ import json
 from collections import defaultdict
 from statistics import mean
 
+from loadtest.assessment import rows
+from loadtest.reporting import saved_result_path
+
 
 def write_scalability(folder, state):
     records = []
     for job in state["jobs"]:
         if not job["name"].startswith("S9_") or not job.get("result_path"):
             continue
-        result_path = folder / job["result_path"]
+        result_path = saved_result_path(folder, job)
         result = json.loads(result_path.read_text(encoding="utf-8"))
-        metadata = json.loads(result_path.with_name("metadata.json").read_text(encoding="utf-8"))
+        metadata_path = result_path.with_name("metadata.json")
+        if not metadata_path.is_file():
+            continue
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        summary = job.get("result", result)
         db_container = metadata.get("db_container")
         values = [v["p95_ms"] for key, v in result["metrics"].items() if key.startswith("POST /orders [")]
-        peak_cpu = 0
-        with result_path.with_name("resources.csv").open(encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
-                if row.get("phase") != "steady":
-                    continue
-                for container in json.loads(row["docker_stats_json"] or "[]"):
-                    name = container.get("Name", "")
-                    if name == db_container or (not db_container and "-db-" in name):
-                        peak_cpu = max(peak_cpu, float(container.get("CPUPerc", "0%").rstrip("%")))
+        cpu_samples = []
+        for row in rows(result_path.with_name("resources.csv")):
+            if row.get("phase") != "steady":
+                continue
+            for container in json.loads(row["docker_stats_json"] or "[]"):
+                name = container.get("Name", "")
+                if name == db_container or (not db_container and "-db-" in name):
+                    cpu_samples.append(float(container["CPUPerc"].rstrip("%")))
         records.append({"job": job["name"], "workload": metadata["workload"], "api_workers": metadata["api_workers"],
                         "pool_size": metadata["db_pool_size"], "status": result["status"],
-                        "http_rps": result["http_requests"] / metadata["steady_seconds"],
-                        "hold_p95_ms": max(values) if values else None, "db_peak_cpu_percent": peak_cpu,
-                        "error_ratio": result["failure_ratio"]})
+                        "http_rps": summary["http_requests"] / metadata["steady_seconds"],
+                        "hold_p95_ms": max(values, default=None), "db_peak_cpu_percent": max(cpu_samples, default=None),
+                        "error_ratio": summary["failure_ratio"]})
     if not records:
         return
     with (folder / "scalability.csv").open("w", encoding="utf-8", newline="") as handle:

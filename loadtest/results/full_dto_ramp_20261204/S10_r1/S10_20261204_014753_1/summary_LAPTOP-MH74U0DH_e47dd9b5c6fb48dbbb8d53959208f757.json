@@ -1,0 +1,18 @@
+{
+  "node": "LAPTOP-MH74U0DH_e47dd9b5c6fb48dbbb8d53959208f757",
+  "ready": 250,
+  "steady_started": 1796323712.5789444,
+  "counters": {
+    "queued": 1384,
+    "http_0": 35,
+    "held": 1093,
+    "abandoned": 232,
+    "webhook_accepted": 829,
+    "paid": 37,
+    "verify_ok": 37,
+    "settle_timeout": 791,
+    "HoldLimitExceeded": 60,
+    "http_503": 48,
+    "SoldOut": 4540
+  }
+}

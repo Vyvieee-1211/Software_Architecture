@@ -1,0 +1,31 @@
+{
+  "scenario": "S1",
+  "status": "FAIL",
+  "http_requests": 113872,
+  "http_failures": 0,
+  "failure_ratio": 0.0,
+  "counters": {},
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "GET /concerts/{id}/ticket-types": {
+      "count": 48737,
+      "p50_ms": 1851.5480000005482,
+      "p95_ms": 2276.5083999993294,
+      "p99_ms": 2501.630899999327
+    },
+    "GET /concerts": {
+      "count": 65135,
+      "p50_ms": 1849.6978000002855,
+      "p95_ms": 2275.302600000032,
+      "p99_ms": 2506.9542000001093
+    }
+  },
+  "scenario_checks": {
+    "checks": {},
+    "evidence": {},
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

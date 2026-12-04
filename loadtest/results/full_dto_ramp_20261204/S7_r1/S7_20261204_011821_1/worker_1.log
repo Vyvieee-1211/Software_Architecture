@@ -1,0 +1,9 @@
+[2026-12-04 01:18:27,439] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 01:18:28,559] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: replay | concert 1 | hạng vé 1
+[2026-12-04 01:19:03,808] LAPTOP-MH74U0DH/ERROR/loadtest: webhook x5 order 256: {'accepted': 1, None: 4}
+[2026-12-04 01:19:03,839] LAPTOP-MH74U0DH/ERROR/loadtest: webhook x5 order 242: {'accepted': 1, None: 4}
+[2026-12-04 01:20:39,418] LAPTOP-MH74U0DH/INFO/locust.runners: Got quit message from master, shutting down...
+[2026-12-04 01:20:49,648] LAPTOP-MH74U0DH/INFO/locust.runners: Not all users finished their tasks & terminated in 10.0 seconds. Stopping them...
+[2026-12-04 01:20:49,652] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'held': 75, 'queued': 75, 'replay_cases': 75, 'verify_fail': 2, 'verify_ok': 146}
+[2026-12-04 01:20:49,653] LAPTOP-MH74U0DH/ERROR/loadtest: CÓ 2 kiểm tra 'đúng một bên thắng' THẤT BẠI
+[2026-12-04 01:20:49,655] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 1)

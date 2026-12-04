@@ -1,0 +1,5 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+DELETE,/orders/{id} [DELETE x10 paid],CatchResponseError('unexpected 0'),680,2026-12-03T18:25:04Z,2026-12-03T18:25:09Z
+DELETE,/orders/{id} [DELETE x10 held],CatchResponseError('unexpected 0'),396,2026-12-03T18:24:42Z,2026-12-03T18:24:49Z
+VERIFY,cancel x10 paid,AssertionError('cancel x10 paid'),89,2026-12-03T18:24:59Z,2026-12-03T18:25:12Z
+VERIFY,cancel x10 held,AssertionError('cancel x10 held'),69,2026-12-03T18:24:37Z,2026-12-03T18:24:54Z

@@ -1,0 +1,123 @@
+{
+  "scenario": "S9",
+  "status": "FAIL",
+  "http_requests": 119938,
+  "http_failures": 4249,
+  "failure_ratio": 0.035426637095832846,
+  "counters": {
+    "queued": 5951,
+    "http_0": 106,
+    "held": 4577,
+    "abandoned": 923,
+    "webhook_accepted": 3654,
+    "paid": 123,
+    "verify_ok": 123,
+    "settle_timeout": 3512,
+    "HoldLimitExceeded": 204,
+    "SoldOut": 13714
+  },
+  "inventory_ok": true,
+  "inventory_error": null,
+  "metrics": {
+    "GET /concerts": {
+      "count": 11062,
+      "p50_ms": 2872.273500001029,
+      "p95_ms": 3665.3001999984554,
+      "p99_ms": 3949.490399998467
+    },
+    "GET /concerts/{id}/ticket-types": {
+      "count": 25820,
+      "p50_ms": 2865.611999997782,
+      "p95_ms": 3679.887599999347,
+      "p99_ms": 4085.7517999975244
+    },
+    "GET /orders/me": {
+      "count": 3603,
+      "p50_ms": 4917.625999998563,
+      "p95_ms": 6034.717499998806,
+      "p99_ms": 6425.846900001488
+    },
+    "GET /concerts/{id}": {
+      "count": 10968,
+      "p50_ms": 2863.265899999533,
+      "p95_ms": 3635.693200001697,
+      "p99_ms": 3917.7417999999307
+    },
+    "POST /concerts/{id}/waiting-room [POST]": {
+      "count": 10214,
+      "p50_ms": 6262.759499997628,
+      "p95_ms": 7233.219699999609,
+      "p99_ms": 7739.137600001413
+    },
+    "POST /orders [POST]": {
+      "count": 17950,
+      "p50_ms": 5959.777699998085,
+      "p95_ms": 7186.636700000236,
+      "p99_ms": 7553.954499999236
+    },
+    "QUEUE order request end-to-end": {
+      "count": 5951,
+      "p50_ms": 49524.35070000138,
+      "p95_ms": 53062.92530000064,
+      "p99_ms": 53802.14150000029
+    },
+    "GET /orders/requests/{id} [GET]": {
+      "count": 21986,
+      "p50_ms": 6479.68580000088,
+      "p95_ms": 7146.852099998796,
+      "p99_ms": 7513.95649999904
+    },
+    "POST /orders/{id}/pay [POST]": {
+      "count": 3654,
+      "p50_ms": 6493.055599999934,
+      "p95_ms": 7159.032400002616,
+      "p99_ms": 7523.859699998866
+    },
+    "POST /mock-gateway/pay [POST]": {
+      "count": 3654,
+      "p50_ms": 5396.64189999894,
+      "p95_ms": 5961.345399999118,
+      "p99_ms": 6175.750900001731
+    },
+    "GET /orders/{id} [settle poll]": {
+      "count": 7250,
+      "p50_ms": 5421.3591000007,
+      "p95_ms": 5998.34799999735,
+      "p99_ms": 6181.702099998802
+    },
+    "INBOX webhook to settled order": {
+      "count": 3654,
+      "p50_ms": 16630.792399999336,
+      "p95_ms": 17910.00179999901,
+      "p99_ms": 18284.57300000082
+    },
+    "VERIFY issued tickets and QR": {
+      "count": 123,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "p99_ms": 0.0
+    },
+    "GET /orders/{id}/tickets [GET]": {
+      "count": 123,
+      "p50_ms": 5048.780400000396,
+      "p95_ms": 5996.853799999371,
+      "p99_ms": 6030.736100001377
+    }
+  },
+  "scenario_checks": {
+    "checks": {
+      "paid_ratio_approximately_72_percent": false,
+      "queue_and_abandoned_holds_drained": true
+    },
+    "evidence": {
+      "webhook_to_qr": {
+        "samples": 3260,
+        "p95_ms": 154776.943
+      },
+      "paid_per_successful_hold_ratio": 0.026873497924404632
+    },
+    "conventions": "RAM: so trung vị 5 phút đầu/cuối, tăng <=20% là ổn định quan sát; kết nối: chênh <=2. Đây là quy ước đo, không chứng minh tuyệt đối không leak."
+  },
+  "scope": "Đánh giá tự động một phần; xem README để đối chiếu đầy đủ tiêu chí notebook.",
+  "note": "Đối chiếu scenario_checks.json; thiếu bằng chứng không được tính PASS. Kết luận S9 nằm trong báo cáo ma trận tổng hợp."
+}

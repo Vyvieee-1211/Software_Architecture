@@ -1,0 +1,6 @@
+[2026-12-04 01:21:03,122] LAPTOP-MH74U0DH/INFO/locust.main: Starting Locust 2.46.6
+[2026-12-04 01:21:04,195] LAPTOP-MH74U0DH/INFO/loadtest: Kịch bản: abandon | concert 1 | hạng vé 1
+[2026-12-04 01:24:01,618] LAPTOP-MH74U0DH/INFO/locust.runners: Got quit message from master, shutting down...
+[2026-12-04 01:24:11,796] LAPTOP-MH74U0DH/INFO/locust.runners: Not all users finished their tasks & terminated in 10.0 seconds. Stopping them...
+[2026-12-04 01:24:11,801] LAPTOP-MH74U0DH/INFO/loadtest: Bộ đếm nghiệp vụ: {'expired': 123, 'held': 123, 'http_0': 2, 'queued': 123, 'verify_ok': 123}
+[2026-12-04 01:24:11,804] LAPTOP-MH74U0DH/INFO/locust.main: Shutting down (exit code 0)
