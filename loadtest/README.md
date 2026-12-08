@@ -29,6 +29,13 @@ Không xóa DB/volume đang có. Vì mỗi lượt dùng concert mới, việc l
 Nếu API đã chạy, bỏ cờ này và cấu hình API trước: `PAYMENT_PROVIDER=mock`, cùng DB, cùng
 `PAYMENT_WEBHOOK_SECRET`. Biến môi trường của Locust không thay đổi cấu hình API đang chạy.
 S4/S6 cần API đặt `HOLD_MINUTES=1`, `HOLD_SWEEP_INTERVAL_SECONDS=5`; runner tự đặt khi dùng `--start-api`.
+Runner tắt rate limit cho mọi kịch bản (mọi user cùng một IP) và tắt load shedding, **trừ S2**:
+lúc mở bán, API trả `503 ServerBusy + Retry-After` ngay khi quá `MAX_IN_FLIGHT_REQUESTS` thay vì
+ôm request tới khi client hết 20 s chờ. API chạy với `--timeout-keep-alive 75` để kết nối của user
+đang chờ mở bán không bị đóng. Giống `frontend/api.js`, Locust thử lại request gửi lại được khi gặp
+503, và thử lại `POST /concerts/{id}/waiting-room` cùng `POST /orders` có Idempotency-Key khi mất kết nối (giãn Retry-After·2ⁿ, tối đa 8 s,
+có jitter, tối đa 60 s: `HTTP_RETRY_MAX_DELAY_SECONDS`, `HTTP_RETRY_DEADLINE_SECONDS`). Mỗi lượt
+503/mất kết nối trước khi thử lại vẫn được ghi là một lỗi trong số liệu Locust.
 Khi đổi cổng, truyền đồng thời `--api-port 8001 --host http://localhost:8001`.
 
 ## Danh sách kịch bản đã triển khai

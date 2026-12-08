@@ -183,7 +183,12 @@ def main():
     # môi trường tương ứng, setdefault không ghi đè.
     for name in ("AUTH", "ORDERS", "ORDER_STATUS", "WAITING_ROOM"):
         env.setdefault(f"RATE_LIMIT_{name}_PER_MINUTE", "0")
-    env.setdefault("MAX_IN_FLIGHT_REQUESTS", "0")
+    if workload != "flash":
+        env.setdefault("MAX_IN_FLIGHT_REQUESTS", "0")
+    # Mở bán đồng loạt (S2) giữ load shedding mặc định của API: vượt MAX_IN_FLIGHT_REQUESTS thì
+    # trả 503 + Retry-After ngay, client giãn dần rồi gửi lại cùng Idempotency-Key. Tắt nó thì
+    # một tiến trình (~80 POST/s) ôm cả 3.000 request vào hàng chờ threadpool, request quá 20 s
+    # bị client bỏ dù server vẫn xếp hàng (S2 18/11: ~50% "không nhận được phản hồi").
     status = 0
     for iteration in range(1, args.repeat + 1):
         output = args.output.resolve() / f"{args.scenario}_{time.strftime('%Y%m%d_%H%M%S')}_{iteration}"
@@ -222,8 +227,11 @@ def main():
                 api_env = dict(env, DB_POOL_SIZE=str(args.db_pool_size))
                 api_log = (output / "api.log").open("w", encoding="utf-8")
                 logs.append(api_log)
+                # Giữ kết nối nhàn rỗi 75 s (mặc định uvicorn 5 s): user chờ mở bán lâu hơn 5 s thì
+                # mọi kết nối bị đóng và 3.000 user cùng mở kết nối mới đúng lúc mở bán, vượt hàng
+                # chờ accept của hệ điều hành → bị từ chối kết nối (mã 0 trong Locust).
                 api = launch([sys.executable, "-m", "uvicorn", "loadtest.instrumented:app", "--workers", "1",
-                              "--port", str(args.api_port)], api_env, api_log)
+                              "--timeout-keep-alive", "75", "--port", str(args.api_port)], api_env, api_log)
                 import requests
                 for _ in range(60):
                     if api.poll() is not None:

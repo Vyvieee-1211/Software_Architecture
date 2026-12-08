@@ -3,6 +3,7 @@ import csv
 import json
 import os
 import random
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,31 +22,68 @@ def retry_delay(response):
     return int(seconds) + random.uniform(0, 0.5) if seconds.isascii() and seconds.isdecimal() else None
 
 
+WAITING_ROOM_PATH = re.compile(r"/concerts/\d+/waiting-room")
+
+
+def backoff_delay(hint, attempt, cap=None):
+    """Exponential backoff + jitter: lượt thứ `attempt` (từ 1) chờ hint·2^(attempt-1), tối đa `cap`
+    giây, nhân ngẫu nhiên 0,5–1 để hàng nghìn client không cùng quay lại một lúc."""
+    cap = float(os.getenv("HTTP_RETRY_MAX_DELAY_SECONDS", "8")) if cap is None else cap
+    return min(hint * 2 ** (attempt - 1), cap) * random.uniform(0.5, 1.0)
+
+
 def timed_request(request):
+    """Gửi request như frontend (api.js): request gửi lại được an toàn (GET, vào waiting room,
+    POST /orders có Idempotency-Key) được thử lại khi server báo bận (503 + Retry-After); hai
+    thao tác ghi còn được thử lại khi không nhận được phản hồi (mã 0: bị từ chối kết nối, đứt
+    kết nối, hết thời gian chờ). Giãn dần có jitter, tới khi có phản hồi thật hoặc hết
+    HTTP_RETRY_DEADLINE_SECONDS. Gửi lại không tạo bản ghi thứ hai: server trả lại đúng chỗ
+    trong hàng chờ / yêu cầu đã xếp hàng.
+    Request không gửi lại được chỉ đợi Retry-After cho lượt kế tiếp, như trước."""
     not_before = 0.0
 
     def send(method, url, **kwargs):
         nonlocal not_before
         kwargs.setdefault("timeout", float(os.getenv("HTTP_TIMEOUT_SECONDS", "20")))
         path = urlsplit(url).path
-        replayable = ((method == "GET" and path != "/payments/webhook")
-                      or (method == "POST" and path == "/orders"
-                          and bool((kwargs.get("headers") or {}).get("Idempotency-Key"))))
-        for attempt in range(2):
+        # Hai thao tác ghi gửi lại được an toàn, cũng là hai request dồn đúng giây mở bán:
+        # vào waiting room (unique (concert, user)) và đặt vé có Idempotency-Key.
+        idempotent_submit = (method == "POST"
+                             and (WAITING_ROOM_PATH.fullmatch(path) is not None
+                                  or (path == "/orders"
+                                      and bool((kwargs.get("headers") or {}).get("Idempotency-Key")))))
+        replayable = (method == "GET" and path != "/payments/webhook") or idempotent_submit
+        deadline = time.monotonic() + float(os.getenv("HTTP_RETRY_DEADLINE_SECONDS", "60"))
+        attempt = 0
+        while True:
+            attempt += 1
             wait = not_before - time.monotonic()
             if wait > 0:
                 gevent.sleep(wait)
             response = request(method, url, **kwargs)
-            delay = retry_delay(response) if response.status_code == 503 else None
-            if delay is None:
+            if response.status_code == 503:
+                hint = retry_delay(response)
+                if hint is None:
+                    return response
+                not_before = time.monotonic() + hint
+                if hint > 15:  # như api.js: phải chờ lâu (DB sập) thì báo lỗi luôn, không thử lại
+                    return response
+                reason = "server busy (503), retried"
+            elif response.status_code == 0 and idempotent_submit:  # như frontend api.js
+                hint = 1.0
+                reason = "no response, retried"
+            else:
                 return response
-            not_before = time.monotonic() + delay
-            if not replayable or attempt == 1:
+            if not replayable or time.monotonic() >= deadline:
+                return response
+            delay = max(backoff_delay(hint, attempt), not_before - time.monotonic())
+            if time.monotonic() + delay >= deadline:
                 return response
             if kwargs.get("catch_response"):
-                # Ghi nhận lượt 503 vào số liệu trước khi thử lại.
+                # Ghi nhận lượt hỏng vào số liệu trước khi thử lại.
                 with response:
-                    response.failure("temporary database outage")
+                    response.failure(reason)
+            gevent.sleep(delay)
     return send
 
 

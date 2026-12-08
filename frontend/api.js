@@ -90,12 +90,25 @@ export function newIdempotencyKey() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+// Thử lại request gửi lại được an toàn (GET, vào waiting room, POST /orders có Idempotency-Key)
+// khi server báo bận (503 + Retry-After, vd. load shedding lúc mở bán), và hai thao tác ghi đó
+// cả khi mất kết nối: giãn dần
+// Retry-After·2^n, tối đa 8 s, có jitter để hàng nghìn khách không cùng quay lại một lúc;
+// dừng sau RETRY_DEADLINE_MS. Gửi lại cùng Idempotency-Key không tạo yêu cầu thứ hai.
+const RETRY_DEADLINE_MS = 60000;
+const RETRY_MAX_DELAY_MS = 8000;
+
 async function request(path, options = {}) {
   const token = session?.token;
   const { method = 'GET', headers = {} } = options;
-  const replayable = (method === 'GET' && path !== '/payments/webhook')
-    || (method === 'POST' && path === '/orders' && Boolean(headers['Idempotency-Key']));
-  for (let attempt = 0; ; attempt++) {
+  // Hai thao tác ghi gửi lại được an toàn, cũng là hai request dồn đúng giây mở bán: vào waiting
+  // room (mỗi khách một chỗ, gọi lại giữ chỗ cũ) và đặt vé có Idempotency-Key.
+  const idempotentSubmit = method === 'POST'
+    && (/^\/concerts\/\d+\/waiting-room$/.test(path)
+      || (path === '/orders' && Boolean(headers['Idempotency-Key'])));
+  const replayable = (method === 'GET' && path !== '/payments/webhook') || idempotentSubmit;
+  const deadline = Date.now() + RETRY_DEADLINE_MS;
+  for (let attempt = 1; ; attempt++) {
     let delay;
     while ((delay = retryNotBefore - Date.now()) > 0) {
       if (delay > 15000) {
@@ -109,9 +122,15 @@ async function request(path, options = {}) {
     try {
       return await requestOnce(path, options, token);
     } catch (error) {
-      if (error.status !== 503 || error.retryAfterMs === undefined) throw error;
-      retryNotBefore = Math.max(retryNotBefore, Date.now() + error.retryAfterMs);
-      if (!replayable || options.retry === false || attempt > 0 || error.retryAfterMs > 15000) throw error;
+      const busy = error.status === 503 && error.retryAfterMs !== undefined;
+      // Mất kết nối: chỉ gửi lại hai thao tác ghi trên (GET báo lỗi ngay để trang không treo khi mất mạng).
+      if (!busy && !(error.code === 'NetworkError' && idempotentSubmit)) throw error;
+      if (busy) retryNotBefore = Math.max(retryNotBefore, Date.now() + error.retryAfterMs);
+      if (!replayable || options.retry === false || (busy && error.retryAfterMs > 15000)) throw error;
+      const hintMs = busy ? Math.max(error.retryAfterMs, 500) : 1000;
+      const backoff = Math.min(hintMs * 2 ** (attempt - 1), RETRY_MAX_DELAY_MS) * (0.5 + Math.random() / 2);
+      if (Date.now() + backoff >= deadline) throw error;
+      await sleep(backoff);
     }
   }
 }
