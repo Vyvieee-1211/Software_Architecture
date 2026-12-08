@@ -13,7 +13,14 @@ ra cùng một kết quả.
 Pass là chuỗi ký (JWT HS256) chứa user, concert và hạn dùng, nên `POST /orders` kiểm tra
 được mà không cần truy vấn DB. Pass hết hạn sau `pass_minutes` kể từ lúc người dùng lần đầu
 thấy mình được vào; hết hạn thì vào hàng lại từ cuối.
+
+Tự bật khi quá tải (ngoài khung giờ mở bán ở trên): `check_surges` chạy định kỳ ở mọi tiến
+trình, bật waiting room cho concert có số yêu cầu đặt vé đang chờ >= `surge_pending` và tắt khi
+<= `surge_release_pending`. Khi tự bật, suất vào tính từ lúc bật với tốc độ `admit_per_minute`,
+không có lượt vào ngay (hệ thống đang quá tải); chỗ xếp hàng của các đợt trước không giữ thứ tự.
+Khi tắt, người còn trong hàng thấy `inactive` ở lần hỏi kế tiếp và đặt mua bình thường.
 """
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,6 +32,7 @@ from app.services.errors import NotFound, WaitingRoomRequired
 from app.services.unit_of_work import UnitOfWork
 
 _PASS_TYPE = "waiting_room_pass"
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
@@ -49,11 +57,25 @@ class WaitingRoomStatus:
     retry_after_seconds: int | None = None
 
 
+class SurgeState:
+    """Ảnh chụp các concert đang tự bật waiting room: concert_id → lúc bắt đầu.
+
+    `check_surges` làm mới định kỳ ở mỗi tiến trình; request chỉ đọc ảnh chụp này nên không tốn
+    thêm truy vấn, đổi lại chậm hơn DB tối đa một chu kỳ kiểm tra.
+    """
+
+    def __init__(self):
+        self.started: dict[int, datetime] = {}
+
+
 class WaitingRoomService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork], secret: str, clock=_utcnow,
                  execute=None, *, window_minutes: float = 30, lead_minutes: float = 15,
                  initial_batch: int = 100, admit_per_minute: float = 100,
-                 pass_minutes: float = 10):
+                 pass_minutes: float = 10, surges: SurgeState | None = None,
+                 surge_pending: int = 0, surge_release_pending: int = 0):
+        if surge_pending > 0 and surge_release_pending >= surge_pending:
+            raise ValueError("surge_release_pending must be lower than surge_pending")
         self.uow_factory = uow_factory
         self.secret = secret
         self.clock = clock
@@ -63,23 +85,40 @@ class WaitingRoomService:
         self.initial_batch = initial_batch
         self.admit_per_minute = admit_per_minute
         self.pass_duration = timedelta(minutes=pass_minutes)
+        self.surges = surges if surges is not None else SurgeState()
+        self.surge_pending = surge_pending
+        self.surge_release_pending = surge_release_pending
 
     # --- Quy tắc thời gian ---------------------------------------------------
 
     def requires_pass(self, concert, now: datetime) -> bool:
-        """Đang trong đợt mở bán có waiting room: đặt mua phải có pass."""
-        return self.window > timedelta(0) and concert.sale_open_time <= now < concert.sale_open_time + self.window
+        """Đang trong đợt mở bán có waiting room, hoặc waiting room đang tự bật: đặt mua phải có pass."""
+        scheduled = self.window > timedelta(0) and concert.sale_open_time <= now < concert.sale_open_time + self.window
+        return scheduled or self._surge_start(concert, now) is not None
 
-    def _can_queue(self, concert, now: datetime) -> bool:
+    def _scheduled(self, concert, now: datetime) -> bool:
+        """Trong khung giờ waiting room theo lịch mở bán (kể cả lúc được xếp hàng trước giờ mở)."""
         return self.window > timedelta(0) and \
             concert.sale_open_time - self.lead <= now < concert.sale_open_time + self.window
 
+    def _surge_start(self, concert, now: datetime) -> datetime | None:
+        """Lúc waiting room tự bật cho concert, hoặc None. Khung giờ theo lịch được ưu tiên."""
+        if self._scheduled(concert, now):
+            return None
+        return self.surges.started.get(concert.id)
+
     def admitted_count(self, concert, now: datetime) -> int:
-        """Số suất đã mở tính tới `now` (người ở vị trí < số này được vào)."""
-        if now < concert.sale_open_time:
+        """Số suất đã mở tính tới `now` trong đợt mở bán (người ở vị trí < số này được vào)."""
+        return self._admitted(concert.sale_open_time, now, self.initial_batch)
+
+    def _admitted(self, since: datetime, now: datetime, initial: int) -> int:
+        if now < since:
             return 0
-        minutes = (now - concert.sale_open_time).total_seconds() / 60
-        return self.initial_batch + math.floor(self.admit_per_minute * minutes)
+        minutes = (now - since).total_seconds() / 60
+        return initial + math.floor(self.admit_per_minute * minutes)
+
+    def _pass_valid(self, entry, now: datetime) -> bool:
+        return entry.admitted_at is not None and entry.admitted_at + self.pass_duration > now
 
     # --- Pass (thẻ vào cửa) ---------------------------------------------------
 
@@ -121,9 +160,16 @@ class WaitingRoomService:
             if concert is None:
                 raise NotFound(f"concert {concert_id}")
             sale_open = concert.sale_open_time  # đọc trước commit: commit làm hết hạn đối tượng ORM
-            if not self._can_queue(concert, now):
-                if now < concert.sale_open_time - self.lead and self.window > timedelta(0):
-                    opens_at = concert.sale_open_time - self.lead
+            surge_start = self._surge_start(concert, now)
+            if surge_start is not None:
+                # Tự bật: suất tính từ lúc bật, không có lượt vào ngay; pass không bị cắt theo
+                # cuối khung giờ mở bán.
+                since, initial, closes_at = surge_start, 0, None
+            elif self._scheduled(concert, now):
+                since, initial, closes_at = sale_open, self.initial_batch, sale_open + self.window
+            else:
+                if now < sale_open - self.lead and self.window > timedelta(0):
+                    opens_at = sale_open - self.lead
                     return WaitingRoomStatus("not_open", opens_at=opens_at,
                                              retry_after_seconds=self._retry_after((opens_at - now).total_seconds()))
                 return WaitingRoomStatus("inactive")
@@ -133,18 +179,26 @@ class WaitingRoomService:
                 if not join:
                     return WaitingRoomStatus("not_joined")
                 entry = uow.waiting_room.join(concert_id, user_id, now)
+            elif surge_start is not None and entry.joined_at < surge_start and not self._pass_valid(entry, now):
+                # Chỗ của đợt trước (chưa tới lượt, hoặc pass đã hết hạn) không giữ thứ tự ở đợt này.
+                if not join:
+                    return WaitingRoomStatus("not_joined")
+                entry = uow.waiting_room.requeue(entry, now)
             elif join and entry.admitted_at is not None and entry.admitted_at + self.pass_duration <= now:
                 entry = uow.waiting_room.requeue(entry, now)
 
-            ahead = uow.waiting_room.count_ahead(concert_id, entry.id)
-            admitted = self.admitted_count(concert, now)
-            if ahead < admitted:
+            ahead = uow.waiting_room.count_ahead(concert_id, entry.id, joined_since=surge_start)
+            admitted = self._admitted(since, now, initial)
+            # Đã được vào thì giữ (pass còn hạn) kể cả khi waiting room vừa tự bật sau đó.
+            if entry.admitted_at is not None or ahead < admitted:
                 if entry.admitted_at is None:
                     uow.waiting_room.mark_admitted(entry.id, now)
                     admitted_at = now
                 else:
                     admitted_at = entry.admitted_at
-                expires_at = min(admitted_at + self.pass_duration, concert.sale_open_time + self.window)
+                expires_at = admitted_at + self.pass_duration
+                if closes_at is not None:
+                    expires_at = min(expires_at, closes_at)
                 uow.commit()
                 if expires_at <= now:
                     return WaitingRoomStatus("expired")
@@ -153,18 +207,55 @@ class WaitingRoomService:
             uow.commit()
 
         position = ahead - admitted + 1
-        wait = self._estimated_wait(sale_open, now, ahead)
+        wait = self._estimated_wait(since, now, ahead, initial, closes_at)
         return WaitingRoomStatus("waiting", position=position, estimated_wait_seconds=wait,
                                  retry_after_seconds=self._retry_after(wait))
 
-    def _estimated_wait(self, sale_open: datetime, now: datetime, ahead: int) -> int:
-        """Thời gian tới khi số suất vượt vị trí `ahead` (tính từ 0)."""
+    def _estimated_wait(self, since: datetime, now: datetime, ahead: int, initial: int,
+                        closes_at: datetime | None) -> int:
+        """Thời gian tới khi số suất vượt vị trí `ahead` (tính từ 0). Khi tự bật, waiting room có
+        thể tắt sớm hơn (hàng đợi đặt vé đã vơi): đây là cận trên."""
         if self.admit_per_minute <= 0:
-            seconds = (sale_open + self.window - now).total_seconds()
+            seconds = (closes_at - now).total_seconds() if closes_at is not None else 60
         else:
-            minutes_needed = max(0, ahead + 1 - self.initial_batch) / self.admit_per_minute
-            seconds = (sale_open - now).total_seconds() + minutes_needed * 60
+            minutes_needed = max(0, ahead + 1 - initial) / self.admit_per_minute
+            seconds = (since - now).total_seconds() + minutes_needed * 60
         return max(1, math.ceil(seconds))
+
+    # --- Tự bật khi quá tải -----------------------------------------------------
+
+    def check_surges(self) -> dict[int, datetime]:
+        """Bật/tắt waiting room theo số yêu cầu đặt vé đang chờ của từng concert, rồi làm mới
+        ảnh chụp `surges` mà các request đọc. Trả về ảnh chụp mới.
+
+        Gọi định kỳ từ luồng nền ở MỌI tiến trình API. Trạng thái nằm trong DB; bật bằng INSERT
+        ... ON CONFLICT DO NOTHING, tắt bằng DELETE, đều idempotent: các tiến trình cùng kiểm tra
+        vẫn ra một trạng thái và cùng một mốc bắt đầu.
+        """
+        if self.surge_pending <= 0:
+            return {}
+        now = self.clock()
+
+        def check():
+            with self.uow_factory() as uow:
+                pending = uow.order_requests.pending_by_concert()
+                active = uow.waiting_room.active_surges()
+                started = [c for c, n in pending.items() if n >= self.surge_pending and c not in active]
+                ended = [c for c in active if pending.get(c, 0) <= self.surge_release_pending]
+                for concert_id in started:
+                    if uow.waiting_room.start_surge(concert_id, now):
+                        logger.info("waiting_room_surge state=on concert=%s pending=%s", concert_id, pending[concert_id])
+                for concert_id in ended:
+                    if uow.waiting_room.end_surge(concert_id):
+                        logger.info("waiting_room_surge state=off concert=%s pending=%s",
+                                    concert_id, pending.get(concert_id, 0))
+                if started or ended:
+                    uow.commit()
+                    active = uow.waiting_room.active_surges()  # tiến trình khác có thể đã bật trước
+                return active
+
+        self.surges.started = self.execute(check)
+        return self.surges.started
 
     @staticmethod
     def _retry_after(wait_seconds: float) -> int:

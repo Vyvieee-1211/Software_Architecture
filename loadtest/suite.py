@@ -12,6 +12,17 @@ from psycopg import sql
 
 from loadtest.run import ROOT
 
+# Ma trận số tiến trình API của S9. Tổng kết nối DB giữ quanh 20 + 10 cho mọi cấu hình
+# (chia đều cho các tiến trình), để chỉ số tiến trình thay đổi; 4 × (20 + 10) = 120 kết nối
+# còn vượt max_connections mặc định 100 của PostgreSQL.
+API_WORKER_MATRIX = (1, 2, 4)
+TOTAL_POOL_SIZE, TOTAL_MAX_OVERFLOW = 20, 10
+
+
+def worker_budget(api_workers):
+    """Pool và overflow cho MỖI tiến trình API khi có `api_workers` tiến trình."""
+    return TOTAL_POOL_SIZE // api_workers, -(-TOTAL_MAX_OVERFLOW // api_workers)
+
 
 def jobs():
     for index in range(0, 9):
@@ -22,6 +33,13 @@ def jobs():
             for repeat in range(1, 4):
                 yield f"S9_{workload}_p{pool}_r{repeat}", [
                     "--workload", workload, "--db-pool-size", str(pool)]
+    for workload in ("flash", "funnel"):
+        for api_workers in API_WORKER_MATRIX:
+            pool, overflow = worker_budget(api_workers)
+            for repeat in range(1, 4):
+                yield f"S9_{workload}_w{api_workers}_r{repeat}", [
+                    "--workload", workload, "--api-workers", str(api_workers),
+                    "--db-pool-size", str(pool), "--db-max-overflow", str(overflow)]
     for repeat in range(1, 4):
         yield f"S10_r{repeat}", ["--db-pool-size", "20", "--inject-db-outage"]
 
@@ -33,7 +51,8 @@ def write_state(folder, state):
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(folder / "progress.json")
     lines = ["# Kết quả chạy S0–S10", "", "Mỗi cấu hình chạy ba lượt; API, Locust và DB cùng máy.",
-             "Một API worker, pool 20 + 10. S9 thử pool 5, 10 và 20 cho hai workload, mỗi cấu hình ba lượt.",
+             "Một API worker, pool 20 + 10. S9 thử pool 5, 10 và 20 với một API worker, và 1, 2, 4 API worker",
+             "với tổng kết nối DB quanh 20 + 10 chia đều cho các tiến trình; hai workload, mỗi cấu hình ba lượt.",
              "Mỗi lượt dùng DB mới và seed riêng.",
              "", "| Kịch bản | Trạng thái | HTTP requests | HTTP lỗi | Kho |", "|---|---|---:|---:|---|"]
     for job in state["jobs"]:
@@ -51,16 +70,20 @@ def main():
     parser.add_argument("--locust-workers", type=int, default=4)
     parser.add_argument("--api-port", type=int, default=8004)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--only", nargs="+", metavar="PREFIX",
+                        help="Chỉ chạy các lượt có tên bắt đầu bằng một trong các tiền tố, vd. S9_flash_w S9_funnel_w")
     args = parser.parse_args()
     folder = args.output.resolve()
-    plan = list(jobs())
+    plan = [job for job in jobs() if not args.only or job[0].startswith(tuple(args.only))]
+    if not plan:
+        parser.error("--only không khớp lượt nào trong kế hoạch")
     folder.mkdir(parents=True, exist_ok=args.resume)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     base_url = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
     if args.resume:
         state = json.loads((folder / "progress.json").read_text(encoding="utf-8"))
         if [(job["name"], job["arguments"]) for job in state["jobs"]] != plan:
-            parser.error("Thư mục này dùng kế hoạch cũ. Hãy chọn thư mục mới cho bộ chạy một API worker.")
+            parser.error("Thư mục này dùng kế hoạch khác (kể cả --only). Hãy dùng cùng --only hoặc chọn thư mục mới.")
         state["status"] = "RUNNING"
     else:
         state = {"started_at": time.time(), "status": "RUNNING", "jobs": [

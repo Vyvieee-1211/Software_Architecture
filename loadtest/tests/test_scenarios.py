@@ -98,10 +98,22 @@ def test_standard_suite_has_three_identical_repeats():
     from loadtest.suite import jobs
     from collections import Counter
     plan = list(jobs())
-    assert len(plan) == 48
+    assert len(plan) == 66
     counts = Counter(name.rsplit("_r", 1)[0] for name, _ in plan)
     assert all(count == 3 for count in counts.values())
     assert all(args[:2] == ["--db-pool-size", "20"] for name, args in plan if not name.startswith("S9_"))
     assert {name.rsplit("_r", 1)[0] for name, _ in plan if name.startswith("S9_")} == {
         f"S9_{workload}_p{pool}" for workload in ("flash", "funnel") for pool in (5, 10, 20)
-    }
+    } | {f"S9_{workload}_w{workers}" for workload in ("flash", "funnel") for workers in (1, 2, 4)}
+
+
+def test_worker_matrix_keeps_total_db_connections():
+    from loadtest.suite import jobs
+    for name, args in jobs():
+        if "_w" not in name:
+            continue
+        options = dict(zip(args[::2], args[1::2]))
+        workers = int(options["--api-workers"])
+        total = workers * (int(options["--db-pool-size"]) + int(options["--db-max-overflow"]))
+        # Quanh 20 + 10 cho mọi số tiến trình, luôn dưới max_connections mặc định 100 của PostgreSQL.
+        assert 30 <= total <= 32, (name, total)

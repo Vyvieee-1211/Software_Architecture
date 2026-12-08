@@ -53,10 +53,41 @@ AUTH_SEQUENCE = sequence()
 AUTH_ACCOUNTS = json.loads(Path(os.environ["AUTH_ACCOUNTS_FILE"]).read_text(encoding="utf-8")) if os.getenv("AUTH_ACCOUNTS_FILE") else []
 BUSINESS_ERRORS = {400: {"SaleClosed", "SaleNotOpen"},
                    409: {"SoldOut", "HoldLimitExceeded", "InvalidState", "HoldExpired"}}
+# Nhiều instance API (runner --api-workers N): mỗi user gắn cố định với một instance theo vòng
+# tròn, như load balancer L4 giữ kết nối. Rỗng: dùng --host của Locust.
+API_HOSTS = [host for host in os.getenv("LOADTEST_API_HOSTS", "").split(",") if host]
+HOST_SEQUENCE = sequence()
+
+
+def pin_instance(user):
+    if API_HOSTS:
+        workers = int(os.getenv("LOADTEST_WORKERS", "1"))
+        worker = user.environment.runner.worker_index if hasattr(user.environment.runner, "client_id") else 0
+        user.client.base_url = API_HOSTS[(next(HOST_SEQUENCE) * workers + worker) % len(API_HOSTS)]
 
 COUNTERS = Counter()      # held / sold_out / paid / verify_ok / verify_fail ...
 SALE_OPEN = Event()        # rào chắn cho kịch bản flash
-runtime.install(events, COUNTERS, SALE_OPEN)
+# S2 có waiting room (runner --waiting-room): user vào hàng ngay sau khi đăng nhập, lúc giờ mở
+# bán còn ở tương lai, rồi hỏi lại theo Retry-After như trình duyệt thật. Mở rào = mở bán: master
+# đặt sale_open_time = lúc này; user biết mình được vào ở lần hỏi kế tiếp, nên không có đợt 3.000
+# request cùng lúc. Suất vào do API cấu hình (WAITING_ROOM_INITIAL_BATCH, ..._ADMIT_PER_MINUTE).
+FLASH_WAITING_ROOM = SCENARIO == "flash" and os.getenv("LOADTEST_WAITING_ROOM") == "1"
+
+
+def _open_sale_now():
+    if not FLASH_WAITING_ROOM:
+        return
+    import psycopg
+    url = os.environ["LOADTEST_DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with psycopg.connect(url, autocommit=True, connect_timeout=10) as conn:
+        updated = conn.execute("UPDATE concerts SET sale_open_time = %s WHERE id = %s", (now, CONCERT_ID)).rowcount
+    if updated != 1:
+        raise RuntimeError(f"không tìm thấy concert {CONCERT_ID} để mở bán")
+    log.info("Mở bán concert %s lúc %s (waiting room)", CONCERT_ID, now.isoformat())
+
+
+runtime.install(events, COUNTERS, SALE_OPEN, before_release=_open_sale_now)
 
 
 def business_reject(response):
@@ -64,6 +95,16 @@ def business_reject(response):
         return response.json().get("error") in BUSINESS_ERRORS.get(response.status_code, set())
     except ValueError:
         return False
+
+
+def unexpected(response):
+    """Thông báo lỗi cho response.failure(). Mã 0 nghĩa là không có phản hồi HTTP: ghi kèm
+    exception gốc (từ chối kết nối, timeout...) vì failure() ghi đè mất nó trong log và CSV."""
+    if response.status_code == 0 and getattr(response, "error", None) is not None:
+        # Nguyên nhân gốc (vd. [WinError 10061]) nằm cuối chuỗi lỗi lồng nhau: giữ phần cuối.
+        detail = repr(response.error)
+        return f"unexpected 0: {detail if len(detail) <= 240 else detail[:60] + ' … ' + detail[-180:]}"
+    return f"unexpected {response.status_code}: {response.text[:120]}"
 
 
 def verify(ok, label):
@@ -99,6 +140,7 @@ class BaseUser(HttpUser):
     wait_time = between(0.5, 2)
 
     def on_start(self):
+        pin_instance(self)
         self.client.request = runtime.timed_request(self.client.request)
         email = f"load-{uuid.uuid4().hex[:12]}@example.com"
         if AUTH_ACCOUNTS:
@@ -130,7 +172,8 @@ class BaseUser(HttpUser):
             count("setup_failed")
             raise StopUser()
         self.user_index = runtime.ready(self.environment)
-        SALE_OPEN.wait()
+        if not FLASH_WAITING_ROOM:   # có waiting room: user xếp hàng ngay, không đứng chờ ở rào
+            SALE_OPEN.wait()
         if hasattr(self.environment.runner, "client_id"):
             workers = int(os.getenv("LOADTEST_WORKERS", "1"))
             self.user_index = (self.user_index - 1) * workers + self.environment.runner.worker_index + 1
@@ -160,7 +203,7 @@ class BaseUser(HttpUser):
                                   name="/concerts/{id}/waiting-room [POST]", catch_response=True) as r:
                 if r.status_code != 200:
                     count(f"http_{r.status_code}")
-                    r.failure(f"unexpected {r.status_code}: {r.text[:120]}")
+                    r.failure(unexpected(r))
                     return False, None
                 body = r.json()
                 retry_after = float(r.headers.get("Retry-After", 2))
@@ -198,10 +241,15 @@ class BaseUser(HttpUser):
                 count(r.json().get("error", str(r.status_code)))
                 r.success()
                 return r
-            count(f"http_{r.status_code}")
             if r.status_code == 403 and "WaitingRoomRequired" in r.text:
-                self.room_valid_until = 0          # pass hết hạn/không hợp lệ: lần sau xếp hàng lại
-            r.failure(f"unexpected {r.status_code}: {r.text[:120]}")
+                # Waiting room vừa tự bật vì quá tải, hoặc pass đã hết hạn: như frontend, client
+                # quay lại hàng chờ rồi gửi lại (hold()). Không phải lỗi.
+                count("room_required")
+                self.room_valid_until = 0
+                r.success()
+                return r
+            count(f"http_{r.status_code}")
+            r.failure(unexpected(r))
             return None
 
     def wait_request(self, accepted, timeout=None, started=None):
@@ -215,7 +263,7 @@ class BaseUser(HttpUser):
             with self.client.get(location, headers=self.headers, name="/orders/requests/{id} [GET]",
                                  catch_response=True) as r:
                 if r.status_code != 200:
-                    r.failure(f"unexpected {r.status_code}: {r.text[:120]}")
+                    r.failure(unexpected(r))
                     if r.status_code == 503:
                         retry = runtime.retry_delay(r)
                         if retry is not None:
@@ -243,9 +291,21 @@ class BaseUser(HttpUser):
     def hold(self, ticket_type_id=None, quantity=None, key=None, name="/orders [POST]"):
         """Giữ chỗ đến khi có kết quả. Trả về `Result` 201 + đơn khi thành công, 409 + lỗi khi
         yêu cầu thất bại, response gốc khi bị từ chối ngay, hoặc None khi lỗi hạ tầng."""
-        started = time.monotonic()
-        r = self.submit(ticket_type_id or self.target_type(), quantity or random.randint(1, 4),
-                        key or uuid.uuid4().hex, name)
+        ticket_type_id, quantity = ticket_type_id or self.target_type(), quantity or random.randint(1, 4)
+        key = key or uuid.uuid4().hex
+        # Bị 403 WaitingRoomRequired (waiting room tự bật giữa chừng) thì xếp hàng rồi gửi lại.
+        for _ in range(3):
+            # Lấy pass trước khi bấm giờ: thời gian ở waiting room (đo riêng bằng mẫu WAITING) không
+            # tính vào hạn chờ kết quả đặt vé QUEUE_TIMEOUT_SECONDS. submit() dùng lại pass này.
+            ok, _ = self.waiting_room()
+            if not ok:
+                return None
+            started = time.monotonic()
+            r = self.submit(ticket_type_id, quantity, key, name)
+            if r is None or r.status_code != 403:
+                break
+        else:
+            count("room_required_exhausted")
         if r is None or r.status_code != 202:
             return r
         final = self.wait_request(r, started=started)
@@ -266,7 +326,7 @@ class BaseUser(HttpUser):
             if business_reject(r):
                 r.success()
             else:
-                r.failure(f"unexpected {r.status_code}")
+                r.failure(unexpected(r))
             return None
 
     def gateway_pay(self, token, result="success", name="/mock-gateway/pay [POST]"):
@@ -274,7 +334,7 @@ class BaseUser(HttpUser):
         with self.client.post("/mock-gateway/pay", json={"token": token, "result": result},
                               name=name, catch_response=True) as r:
             if r.status_code != 200:
-                r.failure(f"unexpected {r.status_code}")
+                r.failure(unexpected(r))
                 return None
             outcome = r.json().get("result")
             count(f"webhook_{outcome}")
@@ -321,7 +381,7 @@ class BaseUser(HttpUser):
             elif business_reject(r):
                 r.success()
             else:
-                r.failure(f"unexpected {r.status_code}")
+                r.failure(unexpected(r))
             return r
 
     def check_tickets(self, order_id, quantity):
@@ -399,6 +459,7 @@ class BrowseUser(HttpUser):
     wait_time = between(0.5, 2)
 
     def on_start(self):
+        pin_instance(self)
         self.client.request = runtime.timed_request(self.client.request)
         runtime.ready(self.environment)
 
@@ -420,7 +481,8 @@ class FlashSaleUser(BaseUser):
 
     @task
     def rush(self):
-        SALE_OPEN.wait()
+        if not FLASH_WAITING_ROOM:
+            SALE_OPEN.wait()
         r = self.hold(name="/orders [POST flash]")
         if r is not None and r.status_code == 201:
             order_id = self.held.pop()
@@ -474,10 +536,21 @@ class RetryStormUser(BaseUser):
     def retry_burst(self):
         key = uuid.uuid4().hex
         ticket_type, quantity = self.target_type(), random.randint(1, 4)
+        ok, _ = self.waiting_room()   # lấy pass trước để 3 lần gửi giống hệt nhau
+        if not ok:
+            return
         jobs = [gevent.spawn(self.submit, ticket_type, quantity, key, "/orders [POST retry x3]") for _ in range(3)]
         gevent.joinall(jobs)
         results = [j.value for j in jobs if j.value is not None]
         accepted = [r for r in results if r.status_code == 202]
+        if any(r.status_code == 403 for r in results):
+            # Waiting room tự bật giữa loạt gửi: loạt này không còn là 3 lần gửi lại giống hệt nên
+            # không kiểm tra; vẫn chờ và hủy yêu cầu đã tạo (nếu có) để trả kho.
+            count("retry_burst_interrupted")
+            final = self.wait_request(accepted[0].headers["Location"]) if accepted else None
+            if final is not None and final["status"] == "succeeded":
+                self.cancel(final["order_id"])
+            return
         if not accepted:
             return  # hết vé: cả 3 cùng bị từ chối ngay là đúng
         fresh = [r for r in accepted if r.headers.get("Idempotent-Replayed") != "true"]
@@ -581,7 +654,7 @@ class ReplayUser(BaseUser):
             with self.client.post("/payments/webhook", data=body, headers=headers,
                                   name="/payments/webhook [POST x5]", catch_response=True) as response:
                 if response.status_code != 200:
-                    response.failure(f"unexpected {response.status_code}")
+                    response.failure(unexpected(response))
                     return None
                 return response.json().get("result")
 

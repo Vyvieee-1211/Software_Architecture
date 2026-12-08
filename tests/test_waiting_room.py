@@ -13,7 +13,7 @@ from app.repositories import database
 from app.repositories.models import Concert
 from app.repositories.unit_of_work import SqlAlchemyUnitOfWork
 from app.services.errors import WaitingRoomRequired
-from app.services.waiting_room_service import WaitingRoomService
+from app.services.waiting_room_service import SurgeState, WaitingRoomService
 from tests.test_api import auth_header, client, drain_order_queue  # noqa: F401  (fixture)
 
 
@@ -151,6 +151,73 @@ def test_admission_rate_opens_slots_over_time():
     assert svc.admitted_count(concert, datetime(2025, 12, 31, 23, 59)) == 0
     assert svc.admitted_count(concert, datetime(2026, 1, 1)) == 100
     assert svc.admitted_count(concert, datetime(2026, 1, 1, 0, 3, 30)) == 450
+
+
+# --- Waiting room tự bật khi hàng đợi đặt vé quá dài ------------------------------
+
+@pytest.fixture
+def surge(monkeypatch):
+    """Tự bật khi có >= 2 yêu cầu đặt vé đang chờ, tắt khi hàng đợi rỗng; đang bật thì không
+    cho thêm ai vào (dễ kiểm tra)."""
+    monkeypatch.setattr(config, "WAITING_ROOM_SURGE_PENDING", 2)
+    monkeypatch.setattr(config, "WAITING_ROOM_SURGE_RELEASE_PENDING", 0)
+    monkeypatch.setattr(config, "WAITING_ROOM_ADMIT_PER_MINUTE", 0)
+    monkeypatch.setattr(deps.waiting_room_surges, "started", {})
+
+
+def check_surges():
+    return deps.get_waiting_room_service().check_surges()
+
+
+def test_long_order_queue_turns_waiting_room_on_then_off(client, surge):
+    open_sale(minutes_ago=60)                     # ngoài khung giờ waiting room theo lịch
+    a, b, c = (auth_header(client, f"{name}@example.com") for name in "abc")
+    assert order(client, a).status_code == 202
+    assert check_surges() == {}                   # 1 yêu cầu đang chờ: chưa tới ngưỡng
+    assert order(client, b).status_code == 202
+    assert 1 in check_surges()                    # 2 yêu cầu đang chờ: tự bật
+
+    rejected = order(client, c)
+    assert rejected.status_code == 403 and rejected.json()["error"] == "WaitingRoomRequired"
+    assert client.post("/concerts/1/waiting-room", headers=c).json()["status"] == "waiting"
+
+    drain_order_queue()                           # hàng đợi vơi: tự tắt
+    assert check_surges() == {}
+    assert client.post("/concerts/1/waiting-room", headers=c).json()["status"] == "inactive"
+    assert order(client, c).status_code == 202
+
+
+def test_surge_admits_from_its_start_and_old_places_do_not_carry_over(client):
+    start = now()
+    with database.SessionLocal() as db:
+        db.get(Concert, 1).sale_open_time = start - timedelta(hours=2)
+        db.commit()
+    surges, clock = SurgeState(), Clock(start)
+    svc = WaitingRoomService(lambda: SqlAlchemyUnitOfWork(database.SessionLocal), "secret", clock=clock,
+                             window_minutes=30, initial_batch=5, admit_per_minute=60, pass_minutes=10,
+                             surges=surges)
+    a, b = (int(client.post("/auth/register", json={"email": e, "password": "secret123"}).json()["id"])
+            for e in ("a@example.com", "b@example.com"))
+    assert svc.join(a, 1).status == "inactive"
+
+    surges.started = {1: start}
+    # Đang quá tải nên không có lượt vào ngay (initial_batch chỉ dùng cho đợt mở bán theo lịch).
+    assert (svc.join(a, 1).status, svc.join(b, 1).position) == ("waiting", 2)
+    clock.value += timedelta(seconds=1)           # 60 người/phút: đủ 1 suất
+    assert svc.status(a, 1).status == "admitted" and svc.status(b, 1).status == "waiting"
+
+    # Đợt tự bật sau: pass còn hạn của a vẫn dùng được; chỗ chưa tới lượt của b không giữ thứ tự.
+    clock.value += timedelta(minutes=1)
+    surges.started = {1: clock()}
+    assert svc.status(a, 1).status == "admitted"
+    assert svc.status(b, 1).status == "not_joined"
+    rejoined = svc.join(b, 1)
+    assert rejoined.status == "waiting" and rejoined.position == 1
+
+
+def test_surge_thresholds_must_leave_a_gap():
+    with pytest.raises(ValueError):
+        WaitingRoomService(None, "secret", surge_pending=100, surge_release_pending=100)
 
 
 # --- Rate limit ------------------------------------------------------------------

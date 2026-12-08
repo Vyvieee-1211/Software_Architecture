@@ -75,6 +75,28 @@ def test_queue_is_first_come_first_served(client):
     assert client.get(second_location, headers=second).json()["error"] == "SoldOut"
 
 
+@pytest.mark.parametrize("batch_size, claimed", [(1, 3), (10, 4)])
+def test_sold_out_fails_waiting_requests_that_cannot_fit_at_once(client, monkeypatch, batch_size, claimed):
+    """Hết vé: một lần SoldOut đánh dấu luôn mọi yêu cầu đang chờ đòi nhiều hơn số còn lại;
+    yêu cầu vẫn vừa số còn lại được giữ cho worker xử lý như thường. Lô 1: yêu cầu 3 vé bị
+    đánh dấu trước khi worker kịp lấy. Lô 10: cả 4 yêu cầu cùng lô, phần còn lại của lô bỏ
+    qua yêu cầu vừa bị đánh dấu."""
+    monkeypatch.setattr(config, "ORDER_WORKER_BATCH_SIZE", batch_size)
+    users = [auth_header(client, f"u{i}@example.com") for i in range(4)]
+    # Hạng vé 1 có 3 vé: giữ 2 → còn 1; yêu cầu 2 vé gặp SoldOut; yêu cầu 1 vé vẫn vừa.
+    quantities = [2, 2, 1, 3]
+    locations = [client.post("/orders", json={"ticket_type_id": 1, "quantity": q}, headers=h).headers["Location"]
+                 for q, h in zip(quantities, users)]
+
+    assert drain_order_queue() == claimed
+
+    results = [client.get(location, headers=h).json() for location, h in zip(locations, users)]
+    assert [r["status"] for r in results] == ["succeeded", "failed", "succeeded", "failed"]
+    assert results[1]["error"] == results[3]["error"] == "SoldOut"
+    assert results[3]["completed_at"] is not None
+    assert remaining(client) == 0
+
+
 def test_status_of_other_users_request_is_forbidden(client):
     owner, other = auth_header(client, "owner@example.com"), auth_header(client, "other@example.com")
     location = client.post("/orders", json=BODY, headers=owner).headers["Location"]

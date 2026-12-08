@@ -11,7 +11,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.repositories.models import OrderRequest
+from app.repositories.models import OrderRequest, TicketType
 
 # Kênh LISTEN/NOTIFY báo có yêu cầu mới (xem queue_listener.py).
 QUEUE_CHANNEL = "order_requests"
@@ -115,6 +115,16 @@ class OrderRequestRepository:
             .with_for_update(skip_locked=True)
         )
 
+    def pending_by_concert(self) -> dict[int, int]:
+        """concert_id → số yêu cầu đang chờ (độ dài hàng đợi theo concert; quét index status, id)."""
+        return dict(self.db.execute(
+            select(TicketType.concert_id, func.count())
+            .select_from(OrderRequest)
+            .join(TicketType, TicketType.id == OrderRequest.ticket_type_id)
+            .where(OrderRequest.status == "pending")
+            .group_by(TicketType.concert_id)
+        ).tuples().all())
+
     def _finish(self, request_id: int, values: dict) -> bool:
         result = self.db.execute(
             update(OrderRequest)
@@ -131,6 +141,30 @@ class OrderRequestRepository:
     def fail(self, request_id: int, error: str, detail: str, now: datetime) -> bool:
         return self._finish(request_id, {"status": "failed", "error": error,
                                          "detail": detail[:_DETAIL_MAX], "completed_at": now})
+
+    def fail_unfillable(self, ticket_type_id: int, error: str, detail: str, now: datetime) -> list[int]:
+        """Đánh dấu thất bại, trong MỘT câu UPDATE, mọi yêu cầu đang chờ của hạng vé đòi nhiều
+        hơn số vé còn lại. Trả về id các yêu cầu đã đánh dấu.
+
+        `remaining` được đọc ngay trong câu lệnh; yêu cầu nhỏ hơn số còn lại vẫn có thể được
+        phục vụ nên giữ nguyên cho worker. SKIP LOCKED: bỏ qua yêu cầu worker khác đang xử lý
+        thay vì chờ khóa của nó (SQLite bỏ qua FOR UPDATE).
+        """
+        remaining = select(TicketType.remaining).where(TicketType.id == ticket_type_id).scalar_subquery()
+        unfillable = (
+            select(OrderRequest.id)
+            .where(OrderRequest.status == "pending", OrderRequest.ticket_type_id == ticket_type_id,
+                   OrderRequest.quantity > remaining)
+            .with_for_update(skip_locked=True)
+        )
+        # RETURNING thay vì rowcount: lô đang xử lý cần biết yêu cầu nào của mình vừa bị đánh dấu.
+        return list(self.db.scalars(
+            update(OrderRequest)
+            .where(OrderRequest.id.in_(unfillable))
+            .values(status="failed", error=error, detail=detail[:_DETAIL_MAX], completed_at=now)
+            .returning(OrderRequest.id)
+            .execution_options(synchronize_session=False)
+        ))
 
     def record_crash(self, request_id: int, detail: str, max_attempts: int, now: datetime) -> bool:
         """Ghi một lần worker lỗi bất ngờ; đủ `max_attempts` lần thì loại yêu cầu (failed)

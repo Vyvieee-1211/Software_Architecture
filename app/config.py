@@ -132,6 +132,14 @@ WAITING_ROOM_ADMIT_PER_MINUTE = _number("WAITING_ROOM_ADMIT_PER_MINUTE", 100, fl
 # Thẻ vào cửa dùng được chừng này phút kể từ khi tới lượt; hết hạn thì xếp hàng lại.
 WAITING_ROOM_PASS_MINUTES = _number("WAITING_ROOM_PASS_MINUTES", 10, float, 0.1)
 WAITING_ROOM_SECRET = os.getenv("WAITING_ROOM_SECRET", "dev-waiting-room-secret-change-me-32-bytes")
+# Waiting room tự bật khi quá tải (ngoài khung giờ mở bán ở trên): số yêu cầu đặt vé đang chờ
+# của một concert >= SURGE_PENDING thì bật, <= SURGE_RELEASE_PENDING thì tắt (hai ngưỡng để không
+# bật/tắt liên tục). Khi bật, người mới được vào theo WAITING_ROOM_ADMIT_PER_MINUTE kể từ lúc bật.
+# Mỗi tiến trình kiểm tra định kỳ theo SURGE_CHECK_SECONDS. SURGE_PENDING = 0 hoặc
+# SURGE_CHECK_SECONDS = 0: tắt tính năng.
+WAITING_ROOM_SURGE_PENDING = _number("WAITING_ROOM_SURGE_PENDING", 300, int, 0)
+WAITING_ROOM_SURGE_RELEASE_PENDING = _number("WAITING_ROOM_SURGE_RELEASE_PENDING", 50, int, 0)
+WAITING_ROOM_SURGE_CHECK_SECONDS = _number("WAITING_ROOM_SURGE_CHECK_SECONDS", 1, float, 0)
 # Rate limit (token bucket trong bộ nhớ mỗi tiến trình), số request mỗi phút; 0 = tắt.
 # Chạy N tiến trình API thì giới hạn thực tế gấp khoảng N lần.
 RATE_LIMIT_AUTH_PER_MINUTE = _number("RATE_LIMIT_AUTH_PER_MINUTE", 20, float, 0)            # theo IP

@@ -272,3 +272,17 @@ class WaitingRoomEntry(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     joined_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     admitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WaitingRoomSurge(Base):
+    """Waiting room đang TỰ BẬT cho một concert vì hàng đợi đặt vé quá dài.
+
+    Mỗi concert tối đa một dòng: có dòng là đang bật, xóa dòng là tắt. `started_at` là mốc tính
+    suất vào (thay cho giờ mở bán), chung cho mọi tiến trình API. Xem
+    WaitingRoomService.check_surges.
+    """
+
+    __tablename__ = "waiting_room_surges"
+
+    concert_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

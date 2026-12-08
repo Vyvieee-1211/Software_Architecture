@@ -24,6 +24,7 @@ from app.services.order_request_service import OrderRequestService
 from app.services.order_service import OrderService
 from app.services.payment_service import PaymentService
 from app.services.ticket_codes import TicketCodes
+from app.services.waiting_room_service import SurgeState, WaitingRoomService
 from tests.conftest import add_ticket_type
 
 URL = os.getenv("TEST_DATABASE_URL")
@@ -330,7 +331,9 @@ def test_competing_workers_process_each_request_once(sessions):
 
     processed = run_parallel(8, lambda i: svc.drain())
     assert all(kind == "ok" for kind, _ in processed), processed
-    assert sum(count for _, count in processed) == 100  # không yêu cầu nào bị xử lý hai lần
+    # Không yêu cầu nào bị xử lý hai lần. Ít hơn 100: hết vé thì các yêu cầu còn chờ bị đánh
+    # dấu SoldOut bằng một câu UPDATE, worker không phải lấy từng cái.
+    assert 20 < sum(count for _, count in processed) <= 100
 
     with sessions() as db:
         rows = db.execute(select(OrderRequest.id, OrderRequest.status, OrderRequest.error)
@@ -365,7 +368,9 @@ def test_competing_batch_workers_never_oversell(sessions):
 
     processed = run_parallel(8, lambda i: svc.drain())
     assert all(kind == "ok" for kind, _ in processed), processed
-    assert sum(count for _, count in processed) == 100
+    # Lô gặp SoldOut đánh dấu luôn các yêu cầu chờ không còn vé (fail_unfillable), nên
+    # worker lấy ít hơn 100 lần; kết quả cuối vẫn đủ 100 yêu cầu (kiểm tra bên dưới).
+    assert 20 < sum(count for _, count in processed) <= 100
 
     with sessions() as db:
         statuses = db.scalars(select(OrderRequest.status)).all()
@@ -438,3 +443,27 @@ def test_batches_lock_users_in_one_order_so_they_never_deadlock(sessions, monkey
     with sessions() as db:
         assert set(db.scalars(select(OrderRequest.status))) == {"succeeded"}
         assert db.scalar(select(func.count()).select_from(Order)) == 4
+
+
+def test_parallel_surge_checks_agree_on_one_waiting_room(sessions):
+    """8 tiến trình API cùng thấy hàng đợi dài và cùng bật waiting room: chỉ một dòng trạng thái,
+    mọi tiến trình dùng chung một mốc bắt đầu; hàng đợi vơi thì cùng tắt."""
+    svc = make_queue_service(sessions)
+    run_parallel(10, lambda i: svc.submit(user_id=i + 1, ticket_type_id=1, quantity=1))
+    base = now()
+
+    def checker(i):  # đồng hồ mỗi tiến trình lệch nhau: mốc bắt đầu phải là của bên bật trước
+        return WaitingRoomService(lambda: SqlAlchemyUnitOfWork(sessions), "secret", execute=policy().run,
+                                  clock=lambda: base + timedelta(seconds=i), surges=SurgeState(),
+                                  surge_pending=10, surge_release_pending=2)
+
+    started = run_parallel(8, lambda i: checker(i).check_surges())
+    assert all(kind == "ok" for kind, _ in started), started
+    snapshots = [snapshot for _, snapshot in started]
+    assert len(snapshots[0]) == 1 and all(snapshot == snapshots[0] for snapshot in snapshots)
+    with sessions() as db:
+        assert db.scalar(text("SELECT COUNT(*) FROM waiting_room_surges")) == 1
+
+    svc.drain()
+    stopped = run_parallel(8, lambda i: checker(i).check_surges())
+    assert all(kind == "ok" and snapshot == {} for kind, snapshot in stopped), stopped

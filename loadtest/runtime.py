@@ -1,6 +1,7 @@
 """Đồng bộ user sẵn sàng, tách pha đo và lưu mẫu trên từng tiến trình Locust."""
 import csv
 import json
+import logging
 import os
 import random
 import re
@@ -95,7 +96,8 @@ def ready(environment):
     return READY
 
 
-def install(events, counters, barrier):
+def install(events, counters, barrier, before_release=None):
+    """`before_release`: hàm chạy trên master (hoặc tiến trình đơn) ngay trước khi mở rào."""
     output = Path(os.getenv("LOADTEST_OUTPUT", "loadtest/results/manual"))
     handles = []
     node = "local"
@@ -147,6 +149,15 @@ def install(events, counters, barrier):
                 concurrency.writerow([time.time(), "setup", total, environment.runner.user_count])
                 concurrency_file.flush()
                 if total >= target:
+                    if before_release is not None:
+                        try:
+                            before_release()
+                        except Exception:
+                            logging.getLogger("loadtest").exception("before_release thất bại, dừng lượt đo")
+                            counters["setup_failed"] += 1
+                            environment.process_exit_code = 1
+                            environment.runner.quit()
+                            return
                     timestamp = time.time()
                     if isinstance(environment.runner, MasterRunner):
                         environment.runner.send_message("loadtest_release", timestamp)

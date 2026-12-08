@@ -14,12 +14,15 @@ def observed_refund(self, payment_id, *args, **kwargs):
 
 MockPaymentGateway.refund = observed_refund
 
-resilience_log = logging.getLogger("app.repositories.resilience")
-resilience_log.setLevel(logging.INFO)
 handler = logging.StreamHandler()
 handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-resilience_log.addHandler(handler)
-resilience_log.propagate = False
+# Circuit breaker (S10), waiting room tự bật/tắt và SoldOut hàng loạt của hàng đợi đặt vé.
+for name in ("app.repositories.resilience", "app.services.waiting_room_service",
+             "app.services.order_request_service"):
+    observed = logging.getLogger(name)
+    observed.setLevel(logging.INFO)
+    observed.addHandler(handler)
+    observed.propagate = False
 
 from app.main import app  # noqa: E402
 

@@ -4,11 +4,12 @@ from typing import Annotated
 
 import segno
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from starlette.concurrency import run_in_threadpool
 
 from app import config
 from app.api.deps import (
-    get_cancellation_service, get_current_user, get_order_request_service, get_order_service,
-    get_payment_service, limit_per_user,
+    current_user_id, get_cancellation_service, get_current_user, get_order_service, get_payment_service,
+    limit_per_user, load_user, provide_order_request_service,
 )
 from app.api.schemas import (
     CreateOrderRequest, OrderRequestResponse, OrderResponse, PayRequest, PaymentResponse, TicketResponse,
@@ -19,11 +20,13 @@ from app.services.order_request_service import OrderRequestData, OrderRequestSer
 from app.services.order_service import OrderService
 from app.services.payment_service import PaymentService
 
-# chạy xác thực cho từng endpoint
+# Mọi endpoint đều cần JWT hợp lệ (401 nếu thiếu/sai), kiểm tra trên event loop, không chạm DB.
+# Endpoint nào cần bản ghi User thì tự khai báo Depends(get_current_user), hoặc gọi load_user
+# trong lượt threadpool của chính nó (hai endpoint hàng đợi bên dưới).
 router = APIRouter(
     prefix="/orders",
     tags=["orders"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(current_user_id)],
 )
 
 IdempotencyKey = Annotated[
@@ -80,16 +83,21 @@ def _request_response(response: Response, request: OrderRequestData, order=None)
     },
     dependencies=[Depends(limit_per_user("orders"))],
 )
-def create_order(
+async def create_order(
     body: CreateOrderRequest,
     response: Response,
     idempotency_key: IdempotencyKey = None,
     waiting_room_pass: WaitingRoomPass = None,
-    user: User = Depends(get_current_user),
-    svc: OrderRequestService = Depends(get_order_request_service),
+    user_id: int = Depends(current_user_id),
+    svc: OrderRequestService = Depends(provide_order_request_service),
 ):
-    request, created = svc.submit(user.id, body.ticket_type_id, body.quantity, idempotency_key,
-                                  waiting_room_pass)
+    # Endpoint nóng nhất lúc mở bán: phần chạm DB (đọc user + xếp hàng) gom vào MỘT lượt
+    # threadpool; dependency và kiểm tra response chạy trên event loop (xem deps.py).
+    def submit():
+        user = load_user(user_id)
+        return svc.submit(user.id, body.ticket_type_id, body.quantity, idempotency_key, waiting_room_pass)
+
+    request, created = await run_in_threadpool(submit)
     if not created:
         response.headers["Idempotent-Replayed"] = "true"
     return _request_response(response, request)
@@ -101,13 +109,18 @@ def create_order(
     summary="Trạng thái yêu cầu giữ chỗ: pending → succeeded (kèm đơn) | failed (kèm lỗi)",
     dependencies=[Depends(limit_per_user("order_status"))],
 )
-def get_order_request(
+async def get_order_request(
     request_id: int,
     response: Response,
-    user: User = Depends(get_current_user),
-    svc: OrderRequestService = Depends(get_order_request_service),
+    user_id: int = Depends(current_user_id),
+    svc: OrderRequestService = Depends(provide_order_request_service),
 ):
-    request, order = svc.get(user.id, request_id)
+    # Client hỏi lại mỗi Retry-After giây trong lúc chờ: cũng chỉ MỘT lượt threadpool.
+    def fetch():
+        user = load_user(user_id)
+        return svc.get(user.id, request_id)
+
+    request, order = await run_in_threadpool(fetch)
     return _request_response(response, request, order)
 
 

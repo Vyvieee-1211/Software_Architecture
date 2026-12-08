@@ -189,14 +189,17 @@ class OrderRequestService:
         """
         current: list[int] = []  # id yêu cầu đang xử lý, để ghi lỗi sau khi rollback
         held: list[OrderData] = []  # đơn vừa tạo trong lô, phát OrderHeld sau khi commit
+        swept: set[int] = set()  # yêu cầu bị đánh dấu SoldOut hàng loạt trong lượt này
 
         def attempt() -> int:
             current.clear()
             held.clear()  # `execute` có thể chạy lại cả lô từ đầu
+            swept.clear()
             with self.uow_factory() as uow:
                 batch = uow.order_requests.claim_batch(self.batch_size)
                 if not batch:
                     return 0
+                ticket_type_id = batch[0].ticket_type_id  # cả lô cùng hạng vé; đọc trước commit
                 # Khoá TRƯỚC mọi user của lô theo id tăng dần. place_in khoá user của từng
                 # yêu cầu; nếu để khoá theo thứ tự đến, lô A (user1 → user2) và lô B
                 # (user2 → user1) chạy song song sẽ deadlock. Cùng một thứ tự khoá cho mọi
@@ -205,12 +208,16 @@ class OrderRequestService:
                 for user_id in sorted({request.user_id for request in batch}):
                     uow.users.lock(user_id)
                 for request in batch:
+                    if request.id in swept:
+                        continue  # đã bị đánh dấu SoldOut cùng lượt, không cần thử giữ chỗ
                     current[:] = [request.id]
-                    order = self._process_one(uow, request)
+                    order = self._process_one(uow, request, swept)
                     if order is not None:
                         held.append(order)
                 current.clear()
                 uow.commit()
+            if swept:
+                logger.info("order_requests_sold_out ticket_type=%s failed=%s", ticket_type_id, len(swept))
             return len(batch)
 
         try:
@@ -228,9 +235,10 @@ class OrderRequestService:
             self.orders.publish_held(order)
         return handled
 
-    def _process_one(self, uow: UnitOfWork, request) -> OrderData | None:
+    def _process_one(self, uow: UnitOfWork, request, swept: set[int]) -> OrderData | None:
         """Xử lý một yêu cầu của lô trong SAVEPOINT riêng. Trả về đơn VỪA tạo, hoặc None
-        (yêu cầu thất bại, đơn đã có từ trước, hoặc worker khác đã xử lý xong)."""
+        (yêu cầu thất bại, đơn đã có từ trước, hoặc worker khác đã xử lý xong). Hết vé thì
+        thêm vào `swept` id các yêu cầu chờ bị đánh dấu SoldOut cùng lúc."""
         try:
             with uow.savepoint():
                 order, created = self.orders.place_in(uow, request.user_id, request.ticket_type_id,
@@ -245,7 +253,15 @@ class OrderRequestService:
         except BusinessError as exc:
             # Kết quả nghiệp vụ chắc chắn: savepoint đã huỷ phần việc dở của yêu cầu này.
             # Có điều kiện `status = 'pending'`: worker khác đã xong thì giữ kết quả đó.
-            uow.order_requests.fail(request.id, type(exc).__name__, str(exc), self.clock())
+            now = self.clock()
+            uow.order_requests.fail(request.id, type(exc).__name__, str(exc), now)
+            if isinstance(exc, SoldOut):
+                # Hết vé: yêu cầu đang chờ cùng hạng vé mà đòi nhiều hơn số còn lại cũng chỉ có
+                # thể nhận SoldOut. Đánh dấu hết trong một câu UPDATE, cùng transaction của lô,
+                # thay vì để worker lấy từng lô: đợt S2 08/12 có 1.088 yêu cầu SoldOut xử lý
+                # tuần tự ~15 cái/giây, 670 user chờ quá 60 giây.
+                swept.update(uow.order_requests.fail_unfillable(
+                    request.ticket_type_id, type(exc).__name__, str(exc), now))
             return None
         return order if created else None
 

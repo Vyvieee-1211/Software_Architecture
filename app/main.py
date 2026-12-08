@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from app import config
 from app.api.deps import (
     check_readiness, get_database_metrics, get_order_request_service, get_order_service,
-    get_payment_gateways, get_payment_service,
+    get_payment_gateways, get_payment_service, get_waiting_room_service,
 )
 from app.api.load_shedding import LoadShedder
 from app.api.rate_limit import RateLimitExceeded
@@ -24,6 +24,7 @@ from app.repositories.queue_listener import build_queue_listener
 from app.services import errors
 from app.services.infrastructure_errors import DatabaseUnavailable
 from app.sweeper import HoldSweeper
+from app.waiting_room_monitor import WaitingRoomMonitor
 
 
 @asynccontextmanager
@@ -42,6 +43,9 @@ async def lifespan(app: FastAPI):
             listener = build_queue_listener(config.DATABASE_URL, order_queue_wakeup.set)
             if listener is not None:
                 background.append(listener)
+        if config.WAITING_ROOM_SURGE_PENDING > 0 and config.WAITING_ROOM_SURGE_CHECK_SECONDS > 0:
+            background.append(WaitingRoomMonitor(lambda: get_waiting_room_service().check_surges(),
+                                                 config.WAITING_ROOM_SURGE_CHECK_SECONDS))
         if config.PAYMENT_INBOX_WORKERS > 0:
             background.append(build_inbox_worker(
                 lambda: get_payment_service(get_payment_gateways()).process_next_inbox(),

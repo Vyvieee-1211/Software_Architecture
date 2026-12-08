@@ -12,6 +12,8 @@ os.environ["ORDER_WORKERS"] = "0"
 os.environ["PAYMENT_OUTBOX_WORKERS"] = "0"
 # Không chạy worker inbox thanh toán: test tự gọi drain_inbox() (xem tests/test_payment_inbox.py).
 os.environ["PAYMENT_INBOX_WORKERS"] = "0"
+# Không chạy luồng bật/tắt waiting room theo tải: test tự gọi check_surges() khi cần.
+os.environ["WAITING_ROOM_SURGE_CHECK_SECONDS"] = "0"
 # Tắt rate limit: test đăng ký nhiều user từ cùng một "IP"; rate limit có test riêng
 # (tests/test_waiting_room.py) tự gắn bộ giới hạn nhỏ.
 for _name in ("AUTH", "ORDERS", "ORDER_STATUS", "WAITING_ROOM"):

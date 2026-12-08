@@ -13,7 +13,8 @@ import psycopg
 from loadtest.run import ROOT
 
 
-def monitor_services(output, done, args, api_pid=None):
+def monitor_services(output, done, args, api_pids=()):
+    """`api_pids`: tiến trình gốc của mỗi instance API do runner chạy; CPU/RSS ghi là tổng cả cây."""
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     latest_docker = {}
     docker_error = []
@@ -95,15 +96,16 @@ def monitor_services(output, done, args, api_pid=None):
                 phase = "setup" if start is None else "steady" if stamp < start + args.monitor_steady_seconds else "drain"
                 cpu = rss = 0
                 error = ""
-                if api_pid:
-                    try:
-                        parent = psutil.Process(api_pid)
-                        for process in [parent] + parent.children(recursive=True):
-                            process = processes.setdefault(process.pid, process)
-                            cpu += process.cpu_percent()
-                            rss += process.memory_info().rss
-                    except (psutil.Error, OSError) as exc:
-                        error = type(exc).__name__
+                if api_pids:
+                    for api_pid in api_pids:
+                        try:
+                            parent = psutil.Process(api_pid)
+                            for process in [parent] + parent.children(recursive=True):
+                                process = processes.setdefault(process.pid, process)
+                                cpu += process.cpu_percent()
+                                rss += process.memory_info().rss
+                        except (psutil.Error, OSError) as exc:
+                            error = type(exc).__name__
                 elif api_container and api_container in latest_docker:
                     api_stats = latest_docker[api_container]
                     cpu = float(api_stats.get("CPUPerc", "0%").rstrip("%"))

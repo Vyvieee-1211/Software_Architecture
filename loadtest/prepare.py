@@ -5,7 +5,9 @@ import uuid
 import json
 
 
-def prepare(url, capacity, users=0, accounts_path=None):
+def prepare(url, capacity, users=0, accounts_path=None, sale_open_in=None):
+    """`sale_open_in`: đặt giờ mở bán sau chừng này thời gian (timedelta) thay vì đã mở từ 1 giờ
+    trước, để user vào hàng chờ trước giờ mở bán (S2 có waiting room)."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
     from app.repositories.models import Base, Concert, Ticket, TicketType, User
@@ -16,7 +18,7 @@ def prepare(url, capacity, users=0, accounts_path=None):
         with Session(engine) as db:
             concert = Concert(name=f"Locust {uuid.uuid4().hex[:10]}", artist="Load test",
                               venue="Test", start_time=now + timedelta(days=30),
-                              sale_open_time=now - timedelta(hours=1))
+                              sale_open_time=now + sale_open_in if sale_open_in else now - timedelta(hours=1))
             db.add(concert)
             db.flush()
             ticket_type = TicketType(concert_id=concert.id, name="Loadtest", price=Decimal("100000"),

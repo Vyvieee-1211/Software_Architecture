@@ -26,6 +26,11 @@ Không xóa DB/volume đang có. Vì mỗi lượt dùng concert mới, việc l
 để so sánh hiệu năng chặt chẽ, tự chuẩn bị DB sạch riêng cho từng lượt như notebook yêu cầu.
 
 `--start-api` chạy API riêng ở cổng 8000 và dừng tiến trình do runner tạo sau lượt đo.
+API do runner chạy giữ kết nối keep-alive 600s (`--api-keep-alive`, uvicorn mặc định 5s): user đăng nhập
+trong pha chuẩn bị rồi chờ rào mở bán tới vài phút; với 5s, lúc mở rào gần như mọi user cùng mở kết nối
+TCP mới, Windows bản client chỉ giữ 200 kết nối chờ accept và từ chối phần còn lại (WinError 10061).
+Thực tế client giữ kết nối tới proxy/LB phía trước nên app không nhận cơn bão kết nối này. Đặt
+`--api-keep-alive 5` để tái hiện hành vi của các đợt đo trước ngày 08/12.
 Nếu API đã chạy, bỏ cờ này và cấu hình API trước: `PAYMENT_PROVIDER=mock`, cùng DB, cùng
 `PAYMENT_WEBHOOK_SECRET`. Biến môi trường của Locust không thay đổi cấu hình API đang chạy.
 S4/S6 cần API đặt `HOLD_MINUTES=1`, `HOLD_SWEEP_INTERVAL_SECONDS=5`; runner tự đặt khi dùng `--start-api`.
@@ -51,7 +56,7 @@ Khi đổi cổng, truyền đồng thời `--api-port 8001 --host http://localh
 | S6 | contention | 200 user, 180s | Mỗi user tạo một held và một paid, hủy x10; 100 user đầu làm thêm pay vs expiry |
 | S7 | replay | 300 user, 120s | Một giao dịch/user, gửi cùng body và chữ ký 5 lần trực tiếp vào `/payments/webhook`; 1 paid + 4 duplicate |
 | S8 | soak | 300 user, 1.800s | Workload S3, lưu mẫu theo thời gian và tài nguyên để so đầu/cuối |
-| S9 | scalability | S2 hoặc S3 | Một API worker, thử `DB_POOL_SIZE` 5, 10 và 20, ba lượt mỗi cấu hình |
+| S9 | scalability | S2 hoặc S3 | (a) Một API worker, thử `DB_POOL_SIZE` 5, 10 và 20; (b) 1, 2 và 4 API worker, tổng kết nối DB giữ quanh 20 + 10. Ba lượt mỗi cấu hình |
 | S10 | fault | 1.000 user, 600s | Workload S3; tùy chọn dừng DB ở giây steady 180, chờ 10s rồi khởi động lại |
 
 S1 gửi request ngay khi mỗi user được tạo. S2 đợi đủ user đăng nhập rồi master phát lệnh
@@ -80,11 +85,42 @@ Muốn dữ liệu sạch hoàn toàn giữa ba lượt, dùng DB riêng cho t�
 .\.venv\Scripts\python.exe -m loadtest.run S2 --locust-workers 4 --repeat 3 --start-api --prepare
 # Thay S3 bằng S4, S5, S6, S7, S8 để chạy kịch bản tương ứng:
 .\.venv\Scripts\python.exe -m loadtest.run S3 --locust-workers 4 --repeat 3 --start-api --prepare
-# S9: 2 workload x 3 cấu hình x 3 lượt (cần nhiều thời gian):
+# S9: 2 workload x 3 cấu hình x 3 lượt (cần nhiều thời gian). Mặc định ma trận pool;
+# -Matrix workers chạy 1/2/4 instance API độc lập (xem --api-workers bên dưới) với tổng kết nối DB cố định:
 .\loadtest\run_matrix.ps1
+.\loadtest\run_matrix.ps1 -Matrix workers
+# Một cấu hình lẻ: 4 tiến trình API, mỗi tiến trình pool 5 + overflow 3:
+.\.venv\Scripts\python.exe -m loadtest.run S9 --workload flash --api-workers 4 --db-pool-size 5 --db-max-overflow 3 --start-api --prepare --locust-workers 4
 # S10 chỉ tác động dịch vụ db của Docker Compose dự án khi truyền cờ này:
 .\.venv\Scripts\python.exe -m loadtest.run S10 --start-api --prepare --locust-workers 4 --inject-db-outage
+# Biến thể S2 có waiting room, 4 tiến trình API (4 x (15 + 5) = 80 kết nối < max_connections 100):
+.\.venv\Scripts\python.exe -m loadtest.run S2 --waiting-room --api-workers 4 --db-pool-size 15 --db-max-overflow 5 --start-api --prepare --locust-workers 4
 ```
+
+`--api-workers N` (N > 1) chạy N tiến trình uvicorn độc lập ở cổng `--api-port` … `--api-port`+N-1;
+mỗi user Locust gắn cố định với một instance theo vòng tròn, như load balancer L4. Log từng instance
+nằm ở `api_<i>.log` và được gộp vào `api.log` trước khi đánh giá; CPU/RSS trong `resources.csv` là tổng
+các instance. Không dùng `uvicorn --workers N`: trên Windows tiến trình con của nó chạy
+`SelectorEventLoop`, `select()` chỉ nhận 512 socket mỗi tiến trình, nên S2 (3.000 kết nối giữ sống)
+làm tiến trình con chết với `ValueError: too many file descriptors in select()` (đợt 08/12).
+
+Waiting room còn tự bật khi quá tải, kể cả khi không dùng `--waiting-room`: số yêu cầu đặt vé đang
+chờ của concert >= `WAITING_ROOM_SURGE_PENDING` (mặc định 300) thì bật, <= `..._RELEASE_PENDING`
+(mặc định 50) thì tắt. Khi đó `POST /orders` không có pass nhận 403 `WaitingRoomRequired`; Locust coi
+đây là luồng bình thường như frontend: đếm `room_required`, xếp hàng rồi gửi lại cùng Idempotency-Key
+(tối đa 3 lần, quá thì đếm `room_required_exhausted`). S5 bỏ kiểm tra loạt bị cắt ngang
+(`retry_burst_interrupted`). Đặt `WAITING_ROOM_SURGE_PENDING=0` trong môi trường để đo không có lớp này;
+log bật/tắt nằm trong `api.log` (`waiting_room_surge state=on|off`).
+
+`--waiting-room` (chỉ workload flash, cần `--start-api --prepare`) là biến thể, không thay định nghĩa
+S2: mặc định concert đã mở bán từ 1 giờ trước nên waiting room `inactive`, mọi user gửi đặt vé ngay khi
+mở rào. Với cờ này, concert mở bán sau 60 phút và API cho xếp hàng trước 120 phút; user vào hàng ngay
+sau khi đăng nhập rồi hỏi lại theo `Retry-After`. Lúc mọi user sẵn sàng, master đặt `sale_open_time`
+về thời điểm mở rào (= mở bán); user biết mình được vào ở lần hỏi kế tiếp, nên tải trải đều thay vì
+3.000 request cùng lúc. Số suất: `--room-initial-batch` (mặc định 300) người ngay lúc mở bán, thêm
+`--room-admit-per-minute` (mặc định 1.800) người mỗi phút. User chưa tới lượt khi hết pha steady không
+bị tính lỗi; xem bộ đếm `room_admitted`. Thời gian ở waiting room đo bằng mẫu `WAITING waiting room
+end-to-end`, không tính vào hạn chờ hàng đợi đặt vé (`QUEUE_TIMEOUT_SECONDS`).
 
 Nếu dùng API từ Docker Compose, secret mock mặc định trong Compose là
 `change-me-payment-webhook-secret`; đặt Locust `PAYMENT_WEBHOOK_SECRET` giống giá trị đó cho S7.
@@ -150,8 +186,14 @@ $env:DATABASE_URL = 'postgresql+psycopg://concert:concert@localhost:5432/concert
 .\.venv\Scripts\python.exe -m loadtest.suite --output loadtest/results/full_standard_20261117
 ```
 
-Bộ chuẩn gồm 48 lượt với một API worker và pool 20 + 10. S0–S8 và S10 mỗi kịch bản ba lượt. S9 gồm hai workload
-× ba kích thước pool × ba lượt. Mỗi lượt tạo một DB PostgreSQL mới và seed riêng, giữ DB cũ để tra cứu bằng chứng;
+Bộ chuẩn gồm 66 lượt. S0–S8 và S10 mỗi kịch bản ba lượt với một API worker và pool 20 + 10. S9 gồm hai workload
+× ba kích thước pool × ba lượt với một API worker, và hai workload × 1/2/4 API worker × ba lượt.
+Ở ma trận worker, pool và overflow được chia đều cho các tiến trình (1: 20 + 10, 2: 10 + 5, 4: 5 + 3)
+để tổng kết nối DB gần như không đổi: 4 × (20 + 10) = 120 kết nối sẽ vượt `max_connections` mặc định 100
+của PostgreSQL. Mỗi tiến trình API có hàng đợi đặt chỗ (`ORDER_WORKERS` luồng), sweeper và cache riêng,
+nên số consumer hàng đợi cũng tăng theo số tiến trình. Rate limit và cache nằm trong bộ nhớ từng tiến trình.
+Chạy riêng một phần bằng `--only`, vd. chỉ ma trận worker:
+`.\.venv\Scripts\python.exe -m loadtest.suite --output loadtest/results/s9_workers --only S9_flash_w S9_funnel_w`. Mỗi lượt tạo một DB PostgreSQL mới và seed riêng, giữ DB cũ để tra cứu bằng chứng;
 không cần xóa volume đang có để đạt điều kiện dữ liệu sạch. S0 dùng một tiến trình Locust;
 các kịch bản còn lại dùng một master và bốn worker. S6 là lượt chạy HTTP độc lập với các
 workload khác, do các task Locust điều phối, không chạy pytest trong pha đo.
@@ -161,8 +203,9 @@ chỉ xác thực tối đa hai user cùng lúc, thời gian setup tối đa 1.8
 master phát lệnh mở rào chung; pha steady giữ nguyên tải và thời lượng trong bảng.
 Các workload funnel chờ queue rỗng và sweeper hết các đơn bỏ sau khi ngừng tải (drain tối đa
 900s); mẫu drain không tính vào percentile steady. Vì vậy toàn bộ bộ chuẩn mất nhiều giờ.
-`progress.json` và `summary.md` được cập nhật sau mỗi lượt; S9 có `scalability.csv` và
-`scalability.svg` vẽ trung bình throughput và p95 POST /orders theo kích thước pool.
+`progress.json` và `summary.md` được cập nhật sau mỗi lượt; S9 có `scalability.csv`,
+`scalability.svg` (theo kích thước pool) và `scalability_workers.svg` (theo số API worker) vẽ trung bình
+throughput, p95 POST /orders và tỷ lệ lỗi HTTP; CSV có thêm CPU đỉnh của API (cả cây tiến trình) và DB.
 Tiếp tục bộ bị ngắt bằng `--resume` nếu kế hoạch trùng khớp. Dùng thư mục đầu ra mới cho
 bộ chạy theo ma trận một API worker. Đặt file `stop-after-current` trong thư mục bộ chạy
 để ngừng sau lượt hiện tại. FAIL vẫn được giữ và bộ chạy tiếp tục sang lượt kế tiếp.

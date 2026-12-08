@@ -38,7 +38,7 @@ from app.services.payment_service import PaymentService
 from app.services.read_cache import ReadThroughCache
 from app.services.single_flight import SingleFlight
 from app.services.ticket_codes import TicketCodes
-from app.services.waiting_room_service import WaitingRoomService
+from app.services.waiting_room_service import SurgeState, WaitingRoomService
 
 domain_events = DomainEvents(log_domain_event)
 
@@ -120,6 +120,11 @@ def get_order_service() -> OrderService:
     )
 
 
+# Concert nào đang tự bật waiting room (vì hàng đợi đặt vé quá dài): ảnh chụp dùng chung cho
+# mọi request của tiến trình, luồng nền gọi check_surges làm mới (xem app/main.py).
+waiting_room_surges = SurgeState()
+
+
 def get_waiting_room_service() -> WaitingRoomService:
     return WaitingRoomService(
         _uow, config.WAITING_ROOM_SECRET, execute=database_policy.run,
@@ -128,6 +133,9 @@ def get_waiting_room_service() -> WaitingRoomService:
         initial_batch=config.WAITING_ROOM_INITIAL_BATCH,
         admit_per_minute=config.WAITING_ROOM_ADMIT_PER_MINUTE,
         pass_minutes=config.WAITING_ROOM_PASS_MINUTES,
+        surges=waiting_room_surges,
+        surge_pending=config.WAITING_ROOM_SURGE_PENDING,
+        surge_release_pending=config.WAITING_ROOM_SURGE_RELEASE_PENDING,
     )
 
 
@@ -145,6 +153,23 @@ def get_order_request_service() -> OrderRequestService:
         waiting_room=get_waiting_room_service(),
         flights=request_flights,
     )
+
+
+# --- Dependency async cho các endpoint chịu tải đột biến (đặt chỗ, waiting room) ----------
+# FastAPI chạy MỖI dependency/endpoint `def` và cả bước kiểm tra response của endpoint `def`
+# trong một lượt riêng của threadpool (mặc định 40 luồng, xếp hàng FIFO). POST /orders từng
+# tốn 6 lượt, chỉ 2 lượt chạm DB. Khi 3.000 request tới cùng lúc, lượt sau của mỗi request
+# phải xếp sau lượt trước của mọi request khác, nên gần như tất cả cùng xong ở cuối: đợt S2
+# ghi đủ 3.000 order_requests trong ~20 giây nhưng chỉ 39 phản hồi kịp về trước timeout 20s.
+# Các dependency dưới đây chỉ dựng object nên chạy thẳng trên event loop; phần chạm DB của
+# endpoint gom vào ĐÚNG MỘT lượt threadpool (xem routers/orders.py, routers/waiting_room.py).
+
+async def provide_order_request_service() -> OrderRequestService:
+    return get_order_request_service()
+
+
+async def provide_waiting_room_service() -> WaitingRoomService:
+    return get_waiting_room_service()
 
 
 # Adapter cổng thanh toán và bộ ký mã QR không có trạng thái theo request: tạo một lần.
@@ -191,10 +216,13 @@ def get_cancellation_service(
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user_id(
+async def current_user_id(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> int:
-    """Chỉ kiểm tra JWT, không chạm DB (rate limit theo user dùng cái này)."""
+    """Chỉ kiểm tra JWT, không chạm DB (rate limit theo user dùng cái này).
+
+    `async` để chạy thẳng trên event loop: giải mã HS256 chỉ tốn vài chục micro giây, không
+    đáng một lượt threadpool."""
     if credentials is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
     try:
@@ -203,10 +231,11 @@ def current_user_id(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
 
 
-def get_current_user(user_id: int = Depends(current_user_id)) -> User:
-    # JWT đã được kiểm tra trước khi chạm DB; token sai vẫn trả 401.
+def load_user(user_id: int) -> User:
+    """Đọc user của JWT (401 nếu tài khoản không còn). Hàm chặn: gọi trong threadpool,
+    hoặc ngay trong lượt threadpool của endpoint để không tốn thêm một lượt."""
 
-    def load_user():
+    def load():
         # Kết thúc session xác thực trước khi bắt đầu UoW nghiệp vụ.
         with SessionLocal() as db:
             user = UserRepository(db).get_by_id(user_id)
@@ -214,7 +243,12 @@ def get_current_user(user_id: int = Depends(current_user_id)) -> User:
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User no longer exists")
             return user
 
-    return database_policy.run(load_user)
+    return database_policy.run(load)
+
+
+def get_current_user(user_id: int = Depends(current_user_id)) -> User:
+    # JWT đã được kiểm tra trước khi chạm DB; token sai vẫn trả 401.
+    return load_user(user_id)
 
 
 def get_admin_user(user: User = Depends(get_current_user)) -> User:
@@ -233,14 +267,16 @@ rate_limiters = {
 
 
 def limit_per_user(name: str):
-    """Dependency: mỗi user tối đa N request/phút cho nhóm endpoint `name`."""
-    def dependency(user_id: int = Depends(current_user_id)) -> None:
+    """Dependency: mỗi user tối đa N request/phút cho nhóm endpoint `name`.
+
+    `async`: token bucket nằm trong RAM, khóa giữ vài micro giây, chạy thẳng trên event loop."""
+    async def dependency(user_id: int = Depends(current_user_id)) -> None:
         rate_limiters[name].hit(f"user:{user_id}")
     return dependency
 
 
 def limit_per_ip(name: str):
     """Dependency: mỗi IP tối đa N request/phút (endpoint chưa đăng nhập: login, register)."""
-    def dependency(request: Request) -> None:
+    async def dependency(request: Request) -> None:
         rate_limiters[name].hit(f"ip:{request.client.host if request.client else 'unknown'}")
     return dependency
